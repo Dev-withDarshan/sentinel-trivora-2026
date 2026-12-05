@@ -454,6 +454,10 @@ class LiveInvestigationService:
         history = retrieve_relevant_history(self.memory, snapshot, limit=2)
         prompt = build_grounded_prompt(snapshot, history)
 
+        provider_label = getattr(self.provider, "provider_name", "gemini")
+        provider_display = "Adaption" if provider_label == "adaption_cloud" else "Gemini"
+        key_name = "ADAPTION_API_KEY" if provider_label == "adaption_cloud" else "GEMINI_API_KEY"
+
         fallback_reason: str | None = None
         if use_gemini and getattr(self.provider, "is_configured", True):
             t0 = time.perf_counter()
@@ -479,7 +483,6 @@ class LiveInvestigationService:
                     passed, errors = validate_investigation_output(output, snapshot)
 
                 if passed:
-                    provider_label = getattr(self.provider, "provider_name", "gemini")
                     status = (
                         "evidence_insufficient"
                         if output.uncertainty_level == UncertaintyLevel.INSUFFICIENT_EVIDENCE
@@ -505,21 +508,21 @@ class LiveInvestigationService:
                         retrieved_historical_incidents=history,
                         **output.model_dump(),
                     )
-                fallback_reason = f"Gemini output failed deterministic validation: {'; '.join(errors)}"
+                fallback_reason = f"{provider_display} output failed deterministic validation: {'; '.join(errors)}"
             except asyncio.TimeoutError:
-                fallback_reason = f"Gemini request timed out after {self.timeout_seconds}s"
+                fallback_reason = f"{provider_display} request timed out after {self.timeout_seconds}s"
             except ValidationError as exc:
-                fallback_reason = f"Gemini returned malformed JSON schema: {exc.error_count()} errors"
+                fallback_reason = f"{provider_display} returned malformed JSON schema: {exc.error_count()} errors"
             except Exception as exc:
                 msg = str(exc)
                 if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
-                    fallback_reason = "Gemini API rate limit / quota exhausted (429)"
+                    fallback_reason = f"{provider_display} API rate limit / quota exhausted (429)"
                 elif "401" in msg or "403" in msg or "API_KEY_INVALID" in msg:
-                    fallback_reason = "Gemini API authentication failed (invalid credential)"
+                    fallback_reason = f"{provider_display} API authentication failed (invalid credential)"
                 else:
-                    fallback_reason = f"Gemini API unavailable: {type(exc).__name__}"
+                    fallback_reason = f"{provider_display} API unavailable: {type(exc).__name__}"
         else:
-            fallback_reason = "Gemini disabled or GEMINI_API_KEY not configured"
+            fallback_reason = f"{provider_display} disabled or {key_name} not configured"
 
         # Explicit deterministic fallback (never labeled as Gemini!)
         t0 = time.perf_counter()

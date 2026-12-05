@@ -250,3 +250,32 @@ def test_adaption_failure_modes_trigger_explicit_deterministic_fallback():
         assert res.provider == "deterministic_baseline"
         assert res.fallback_reason is not None
 
+
+def test_fallback_provider_attribution_for_gemini_and_adaption():
+    snap = _sample_snapshot()
+
+    # Gemini failure attributes to Gemini
+    g_prov = LiveGeminiProvider(api_key="dummy-gemini-key")
+    g_prov.generate_structured = AsyncMock(side_effect=ConnectionError("Gemini down"))
+    g_svc = LiveInvestigationService(memory_store=None, provider=g_prov, timeout_seconds=1.0)
+    g_res = asyncio.run(g_svc.investigate_snapshot(snap, use_gemini=True))
+    assert g_res.provider == "deterministic_baseline"
+    assert g_res.fallback_reason == "Gemini API unavailable: ConnectionError"
+
+    # Adaption failure attributes to Adaption (never Gemini)
+    a_prov = AdaptionInvestigationProvider(api_key="pt_test_dummy", model_id="stack/sentinel-investigator")
+    a_prov.generate_structured = AsyncMock(side_effect=ConnectionError("Adaption down"))
+    a_svc = LiveInvestigationService(memory_store=None, provider=a_prov, timeout_seconds=1.0)
+    a_res = asyncio.run(a_svc.investigate_snapshot(snap, use_gemini=True))
+    assert a_res.provider == "deterministic_baseline"
+    assert a_res.fallback_reason == "Adaption API unavailable: ConnectionError"
+    assert "Gemini" not in a_res.fallback_reason
+
+    # Unconfigured Adaption provider attributes to Adaption
+    a_unconf = AdaptionInvestigationProvider(api_key="", model_id="stack/sentinel-investigator")
+    a_unconf_svc = LiveInvestigationService(memory_store=None, provider=a_unconf, timeout_seconds=1.0)
+    a_unconf_res = asyncio.run(a_unconf_svc.investigate_snapshot(snap, use_gemini=True))
+    assert a_unconf_res.provider == "deterministic_baseline"
+    assert a_unconf_res.fallback_reason == "Adaption disabled or ADAPTION_API_KEY not configured"
+
+

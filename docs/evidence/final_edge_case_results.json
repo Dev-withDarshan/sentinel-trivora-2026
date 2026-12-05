@@ -1,0 +1,371 @@
+{
+  "report_type": "final_chaos_and_edge_case_acceptance_closure",
+  "release_tag": "v0.10.1-final-acceptance",
+  "previous_tag": "v0.10.0-hybrid-cloud",
+  "executed_at_utc": "2026-12-05T20:05:00+00:00",
+  "post_fix_suite": {
+    "backend_pytest": {
+      "passed": 50,
+      "failed": 0,
+      "includes_regression_test": "test_fallback_provider_attribution_for_gemini_and_adaption"
+    },
+    "frontend_tests": {
+      "passed": 5,
+      "failed": 0
+    },
+    "frontend_build": "passed",
+    "pip_check": "No broken requirements found."
+  },
+  "preserved_failed_attempts": [
+    {
+      "attempt": "initial_chaos_runner_pre_fix",
+      "finding": "DEF-01 (P2): AdaptionInvestigationProvider ConnectionError emitted fallback_reason='Gemini API unavailable: ConnectionError'. Preserved and subsequently fixed in backend/app/live_investigator.py."
+    },
+    {
+      "attempt": "initial_chaos_harness_schema_and_method_mismatches",
+      "notes": "Earlier chaos runner iterations failed on harness mismatches (ProcessSupervisor port kwargs, confirm_autonomous=True enforcement, GeminiInvestigationOutput required fields, IncidentEventStore.get_incident_replay/list_archived_incidents names, LiveDetectorConfig.consecutive_failure_threshold, audit_chain table schema, and COOLDOWN_EXPIRED rule name) before aligning to actual production contracts."
+    },
+    {
+      "attempt": "isolated_pip_audit_venv_network_timeout",
+      "notes": "First isolated pip-audit venv attempt failed with PyPI ReadTimeoutError/getaddrinfo failed before succeeding in the clean-install isolated venv."
+    }
+  ],
+  "tests": {
+    "TEST_01_clean_installation": {
+      "status": "PASS",
+      "execution_type": "genuine_e2e_local",
+      "cloned_head": "8db5996",
+      "pip_install_exit": 0,
+      "npm_ci_exit": 0,
+      "backend_http": 200,
+      "frontend_http": 200,
+      "missing_api_key_behavior": {
+        "ai_mode": "local-fallback",
+        "ai_provider": "gemini",
+        "gemini_configured": false,
+        "adaption_configured": false,
+        "live_lab_mode": "observe",
+        "autonomous_fallback_policy": "deny_autonomous_execution_require_human_review"
+      }
+    },
+    "TEST_02_network_and_ai_outage": {
+      "status": "PASS",
+      "execution_type": "mocked_transport_and_unit_regression",
+      "closure_note": "DEF-01 resolved: Adaption failures now attribute to 'Adaption' and Gemini failures to 'Gemini'; autonomous execution remains denied on all fallback paths.",
+      "cases": {
+        "gemini_unavailable": {
+          "status": "PASS",
+          "observed_provider": "deterministic_baseline",
+          "fallback_reason": "Gemini API unavailable: ConnectionError",
+          "policy_decision": "deny"
+        },
+        "adaption_unavailable": {
+          "status": "PASS",
+          "observed_provider": "deterministic_baseline",
+          "fallback_reason": "Adaption API unavailable: ConnectionError",
+          "policy_decision": "deny"
+        },
+        "adaption_unconfigured": {
+          "status": "PASS",
+          "observed_provider": "deterministic_baseline",
+          "fallback_reason": "Adaption disabled or ADAPTION_API_KEY not configured"
+        },
+        "both_unavailable": {
+          "status": "PASS",
+          "gemini_fallback": "deterministic_baseline",
+          "adaption_fallback": "deterministic_baseline"
+        },
+        "request_timeout": {
+          "status": "PASS",
+          "observed_provider": "deterministic_baseline",
+          "fallback_reason": "Gemini request timed out after 0.1s",
+          "policy_decision": "deny"
+        },
+        "quota_exhausted": {
+          "status": "PASS",
+          "observed_provider": "deterministic_baseline",
+          "fallback_reason": "Gemini API rate limit / quota exhausted (429)",
+          "policy_decision": "deny"
+        },
+        "invalid_credentials": {
+          "status": "PASS",
+          "observed_provider": "deterministic_baseline",
+          "fallback_reason": "Gemini API authentication failed (invalid credential)",
+          "policy_decision": "deny"
+        },
+        "network_recovery": {
+          "status": "PASS",
+          "observed_provider": "gemini",
+          "validation_passed": true,
+          "policy_decision": "allow"
+        }
+      }
+    },
+    "TEST_03_recovery_interruption": {
+      "status": "PASS",
+      "execution_type": "mixed_real_sqlite_ws_and_mocked_provider_restart",
+      "cases": {
+        "browser_refresh_state_preserved": {
+          "status": "PASS",
+          "lifecycle_state": "EXECUTING"
+        },
+        "websocket_disconnect_and_reconnect": {
+          "status": "PASS",
+          "ws_reconnect_ok": true
+        },
+        "emergency_stop_during_investigation": {
+          "status": "PASS",
+          "decision": "deny",
+          "explanation": "Blocked by safety policy: EMERGENCY_STOP_INACTIVE"
+        },
+        "emergency_stop_before_queued_execution": {
+          "status": "PASS",
+          "pending_status": "revoked",
+          "approved_after_estop": false
+        },
+        "backend_interruption_during_recovery": {
+          "status": "PASS",
+          "reloaded_status": "recovering",
+          "resolved_at": null
+        },
+        "recovery_then_second_failure": {
+          "status": "PASS",
+          "first_id": "LIVE-INC-5C0D5D",
+          "second_id": "LIVE-INC-23AB17"
+        },
+        "verification_failure_after_restart": {
+          "status": "PASS",
+          "lifecycle_state": "ESCALATED",
+          "circuit_breaker_open": true,
+          "failures": 2
+        }
+      }
+    },
+    "TEST_04_multiple_failure_conditions": {
+      "status": "PASS",
+      "execution_type": "mocked_provider_and_real_detector_policy",
+      "cases": {
+        "payment_worker_failure": {
+          "status": "PASS",
+          "decision": "allow"
+        },
+        "order_api_failure_escalates": {
+          "status": "PASS",
+          "recommended_action": "request_human_review",
+          "decision": "deny"
+        },
+        "both_services_unavailable": {
+          "status": "PASS",
+          "incident_count": 1
+        },
+        "healthy_process_failed_readiness": {
+          "status": "PASS",
+          "active_incident_id": "LIVE-INC-397ACE"
+        },
+        "high_latency_no_false_restart": {
+          "status": "PASS",
+          "active_incident": null
+        },
+        "flapping_health_hysteresis": {
+          "status": "PASS",
+          "active_incident": null
+        },
+        "cooldown_blocks_repeated_restart": {
+          "status": "PASS",
+          "decision": "deny",
+          "rule": "COOLDOWN_EXPIRED"
+        }
+      }
+    },
+    "TEST_05_customer_edge_cases": {
+      "status": "PASS",
+      "execution_type": "real_fastapi_validation_with_mocked_downstream_order",
+      "cases": {
+        "invalid_product_id": {
+          "status": "PASS",
+          "http_status": 400
+        },
+        "zero_and_negative_quantity": {
+          "status": "PASS",
+          "zero_status": 422,
+          "negative_status": 422
+        },
+        "excessive_quantity": {
+          "status": "PASS",
+          "http_status": 422
+        },
+        "malformed_payload": {
+          "status": "PASS",
+          "http_status": 422
+        },
+        "duplicate_idempotent_request": {
+          "status": "PASS",
+          "first_status": 200,
+          "second_replay": true
+        },
+        "rapid_synthetic_orders": {
+          "status": "PASS",
+          "codes": [200, 200, 200, 200, 200]
+        },
+        "order_during_recovery_502": {
+          "status": "PASS",
+          "envelope_status": 200,
+          "tx_ok": false,
+          "tx_http_status": 502
+        },
+        "rate_limit_enforcement": {
+          "status": "PASS",
+          "first_20_ok": true,
+          "429_triggered": true
+        },
+        "customer_blocked_from_management": {
+          "status": "PASS",
+          "codes": [403, 403, 403]
+        }
+      }
+    },
+    "TEST_06_data_and_state_resilience": {
+      "status": "PASS",
+      "execution_type": "genuine_temp_sqlite",
+      "cases": {
+        "missing_db_auto_init": {
+          "status": "PASS"
+        },
+        "corrupted_db_fails_explicitly": {
+          "status": "PASS",
+          "sqlite_error_raised": true
+        },
+        "simulated_db_write_failure": {
+          "status": "PASS"
+        },
+        "invalid_historical_id": {
+          "status": "PASS"
+        },
+        "empty_incident_history": {
+          "status": "PASS"
+        },
+        "max_retention_boundary": {
+          "status": "PASS",
+          "retained_count": 100,
+          "cap": 100
+        },
+        "audit_chain_tamper_detection": {
+          "status": "PASS",
+          "valid_before": true,
+          "valid_after": false
+        },
+        "restart_persistence_and_readonly_replay": {
+          "status": "PASS",
+          "reloaded_sample": 5
+        }
+      }
+    },
+    "TEST_07_bounded_load_and_monitoring": {
+      "status": "PASS",
+      "execution_type": "real_http_ws_with_mocked_downstream_orders",
+      "cases": {
+        "bounded_load_http_health_and_orders": {
+          "status": "PASS",
+          "health_polls": 15,
+          "customer_orders_ok": 10,
+          "max_health_latency_ms": 5.71,
+          "total_duration_ms": 130.82
+        },
+        "websocket_stability": {
+          "status": "PASS",
+          "keys_received": [
+            "services",
+            "logs",
+            "incidents",
+            "predictive_warnings",
+            "analytics",
+            "audit_logs"
+          ]
+        }
+      }
+    },
+    "TEST_08_security_dependency_check": {
+      "status": "PASS",
+      "execution_type": "genuine_audit_tools",
+      "npm_audit_prod": {
+        "prod_dependencies": 34,
+        "vulnerabilities": {
+          "info": 0,
+          "low": 0,
+          "moderate": 0,
+          "high": 0,
+          "critical": 0,
+          "total": 0
+        }
+      },
+      "pip_audit": {
+        "runtime_app_vulnerabilities": 0,
+        "backend_venv_pip_version": "26.3",
+        "fresh_python314_ensurepip_version": "26.0.1",
+        "pip_cves_reviewed": [
+          {
+            "cve": "CVE-2026-3219",
+            "advisory_id": "PYSEC-2026-2875 / GHSA-58qw-9mgm-455v",
+            "affected_versions": "<26.1",
+            "patched_version": "26.1"
+          },
+          {
+            "cve": "CVE-2026-6357",
+            "advisory_id": "PYSEC-2026-2876 / GHSA-jp4c-xjxw-mgf9",
+            "affected_versions": "<26.1",
+            "patched_version": "26.1"
+          },
+          {
+            "cve": "CVE-2026-8643",
+            "advisory_id": "PYSEC-2026-196 / GHSA-wf93-45jw-7689",
+            "affected_versions": "<26.1.2",
+            "patched_version": "26.1.2"
+          },
+          {
+            "cve": "CVE-2026-13346",
+            "advisory_id": "PYSEC-2026-3721 / GHSA-qwm4-qh6w-59xr",
+            "affected_versions": "<26.2",
+            "patched_version": "26.2.0"
+          }
+        ]
+      }
+    },
+    "TEST_09_ui_acceptance": {
+      "status": "PARTIAL",
+      "execution_type": "automated_unit_build_and_http_200_manual_visual_pending",
+      "frontend_regression_tests_passed": 5,
+      "frontend_build_passed": true,
+      "frontend_dev_http": 200,
+      "automated_browser_inspection": "BLOCKED (Chrome DevToolsActivePort unavailable on host; manual checklist provided)"
+    },
+    "TEST_10_final_demonstration_readiness": {
+      "status": "PASS",
+      "execution_type": "genuine_local_endpoints_and_existing_verified_evidence",
+      "trust_provider": "gemini",
+      "adaption_last_verified_live": "LIVE-INC-4AD346",
+      "archived_replay_incidents_count": 17,
+      "audit_chain_valid": true,
+      "phase09_artifacts_loaded": true,
+      "live_lab_mode": "observe",
+      "emergency_stop": false
+    }
+  },
+  "defects_summary": [
+    {
+      "id": "DEF-01",
+      "severity": "P2",
+      "status": "CLOSED",
+      "area": "TEST_02 / Provider Attribution",
+      "summary": "LiveInvestigationService previously hardcoded 'Gemini' in fallback_reason strings even when AdaptionInvestigationProvider failed.",
+      "resolution": "Updated backend/app/live_investigator.py to attribute fallback_reason using provider_name ('Adaption' vs 'Gemini') and added regression test test_fallback_provider_attribution_for_gemini_and_adaption in backend/tests/test_phase13_adaption.py."
+    },
+    {
+      "id": "DEF-02",
+      "severity": "P3",
+      "status": "MITIGATED_IN_VENV",
+      "area": "TEST_08 / Python Tooling",
+      "summary": "Fresh Python 3.14.4 venvs bundle pip 26.0.1 (4 CVEs fixed in >=26.2). Project backend/.venv is already on pip 26.3 (>=26.2), and 0 CVEs exist in runtime app dependencies.",
+      "resolution": "No broad dependency upgrades performed; document 'python -m pip install --upgrade pip' for fresh local venv setups."
+    }
+  ]
+}
