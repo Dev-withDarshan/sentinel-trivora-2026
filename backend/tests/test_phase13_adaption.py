@@ -136,3 +136,117 @@ def test_adaption_provider_blocks_autonomous_execution_as_advisory_only():
     )
     assert decision.status != "allow"
     assert "advisory-only" in decision.explanation.lower() or "gemini" in decision.explanation.lower()
+
+
+def test_adaption_copilot_approval_and_provider_switch_blocked():
+    from app.live_recovery import PendingApproval
+
+    coord = LiveRecoveryOrchestrator(supervisor=ProcessSupervisor(order_port=18293, payment_port=18294))
+    inc = LiveIncident(
+        id="LIVE-INC-P13-COP",
+        source="live_lab",
+        correlation_key="demo-payment-worker:down",
+        title="Worker down",
+        suspected_component="demo-payment-worker",
+        severity="critical",
+        status="open",
+        detected_at="2026-12-05T12:00:00Z",
+        first_observed_failure_at="2026-12-05T12:00:00Z",
+        last_observed_failure_at="2026-12-05T12:00:00Z",
+        customer_impact="Orders fail",
+    )
+    prov = AdaptionInvestigationProvider(api_key="pt_test_dummy", model_id="stack/sentinel-investigator")
+    svc = LiveInvestigationService(memory_store=None, provider=prov)
+    inv_fb = asyncio.run(svc.investigate_snapshot(_sample_snapshot(), use_gemini=False))
+    inc.investigation = inv_fb.model_copy(update={"provider": "adaption_cloud", "validation_passed": True})
+
+    class DummyDet:
+        incidents = {inc.id: inc}
+
+    class DummyMon:
+        lab_active = True
+        detector = DummyDet()
+
+        @staticmethod
+        def _evidence_hash(_inc):
+            return "hash-1"
+
+    coord.set_mode(LiveOperatingMode.COPILOT, actor="test")
+    # 1. Policy evaluate in COPILOT must deny adaption_cloud
+    d_cop = coord.policy.evaluate(
+        incident=inc,
+        investigation=inc.investigation,
+        mode=coord.mode,
+        emergency_stop=False,
+        lab_active=True,
+        fresh_target_probe={"ok": False},
+        service_busy=False,
+    )
+    assert d_cop.status == "deny"
+
+    # 2. Even if a PendingApproval existed (e.g. provider switched mid-incident), approve_pending rejects & revokes
+    app = PendingApproval(
+        approval_id="APR-ADAP-1",
+        incident_id=inc.id,
+        action=LiveActionType.RESTART_DEMO_PAYMENT_WORKER,
+        target="demo-payment-worker",
+        evidence_hash="hash-1",
+        investigation_id=inc.investigation.investigation_id,
+        recommendation_version=inc.recommendation_version,
+        created_at="2026-12-05T12:00:00Z",
+        expires_at="2099-12-05T12:00:00Z",
+        expires_at_mono=999999999.0,
+    )
+    coord.pending_approvals[inc.id] = app
+    try:
+        asyncio.run(coord.approve_pending(DummyMon(), inc.id, approval_id="APR-ADAP-1"))
+        raise AssertionError("Expected ValueError blocking adaption_cloud approval")
+    except ValueError as exc:
+        assert "advisory-only" in str(exc).lower()
+        assert app.status == "revoked"
+
+
+def test_adaption_failure_modes_trigger_explicit_deterministic_fallback():
+    snap = _sample_snapshot()
+    prov = AdaptionInvestigationProvider(api_key="pt_test_dummy", model_id="stack/sentinel-investigator")
+    svc = LiveInvestigationService(memory_store=None, provider=prov, timeout_seconds=1.0)
+
+    failure_payloads = [
+        "not-json-at-all",
+        '{"incident_summary": "truncated',
+        '{"incident_summary": "wrong-schema-only"}',
+        # Fabricated evidence ID
+        (
+            '{"incident_summary":"x","observed_symptoms":["y"],"likely_affected_component":"demo-payment-worker",'
+            '"primary_root_cause_hypothesis":"z","supporting_evidence_ids":["ev-fabricated-999"],'
+            '"contradictory_evidence_ids":[],"alternative_hypotheses":[],"uncertainty_level":"low",'
+            '"uncertainty_explanation":"x","missing_evidence":[],"suggested_additional_observations":[],'
+            '"customer_facing_impact":"x","proposed_recovery_action":"restart_demo_payment_worker",'
+            '"recovery_target":"demo-payment-worker","preconditions":[],"potential_risks":[],'
+            '"expected_recovery_outcome":"x","independent_verification_requirements":[],"human_review_recommended":false}'
+        ),
+    ]
+    for raw in failure_payloads:
+        fake_resp = MagicMock(output_text=raw, usage={})
+        fake_client = MagicMock()
+        fake_client.responses.create = AsyncMock(return_value=fake_resp)
+        fake_ctx = MagicMock()
+        fake_ctx.__aenter__ = AsyncMock(return_value=fake_client)
+        fake_ctx.__aexit__ = AsyncMock(return_value=False)
+        with patch("app.live_investigator.AsyncAdaption", return_value=fake_ctx):
+            res = asyncio.run(svc.investigate_snapshot(snap, use_gemini=True))
+        assert res.provider == "deterministic_baseline"
+        assert res.fallback_reason is not None
+
+    # Timeout, invalid credentials, and provider outage
+    for err in [TimeoutError("timed out"), PermissionError("401 invalid credentials"), ConnectionError("outage")]:
+        fake_client = MagicMock()
+        fake_client.responses.create = AsyncMock(side_effect=err)
+        fake_ctx = MagicMock()
+        fake_ctx.__aenter__ = AsyncMock(return_value=fake_client)
+        fake_ctx.__aexit__ = AsyncMock(return_value=False)
+        with patch("app.live_investigator.AsyncAdaption", return_value=fake_ctx):
+            res = asyncio.run(svc.investigate_snapshot(snap, use_gemini=True))
+        assert res.provider == "deterministic_baseline"
+        assert res.fallback_reason is not None
+

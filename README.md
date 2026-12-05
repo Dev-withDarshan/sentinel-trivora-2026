@@ -119,10 +119,10 @@ Methodology is frozen in [docs/BENCHMARK_METHODOLOGY.md](docs/BENCHMARK_METHODOL
 
 ---
 
-## Google Cloud Deployment Status
-- **Status:** **Prepared & Container-Verified Locally — Deployment Blocked by Inactive Billing.**
-- The multi-stage Linux Docker image (`sentinel-ai:phase10a-test`) passed all 13 local container checks including genuine Gemini-assisted autonomous recovery (`16.82 s`).
-- Live Google Cloud Run deployment (`deploy-gcp.ps1`, `cloudbuild.yaml`, [docs/CLOUD_DEPLOYMENT.md](docs/CLOUD_DEPLOYMENT.md)) is **blocked** because the owner's Google Cloud billing account is currently inactive (`billingEnabled: False`). No cloud resources were created.
+## Google Cloud & Adaption Labs Hybrid Cloud Status
+- **Google Cloud Run:** Prepared and locally container-verified, but live deployment is **blocked** because the owner's Google Cloud billing account is inactive (`billingEnabled: False`). No cloud resources were created.
+- **Adaption Labs Hosted Inference Stack (`feature/adaption-cloud`):** An isolated secondary AI component (`Sentinel Investigator`, `stack/sentinel-investigator`, base `deepseek-v4-flash`) is genuinely hosted on Adaption Labs (`tools=[]`, `agentic_memory=False`, `self_improvement=False`) and verified with a Live Lab investigation (`LIVE-INC-4AD346`, `9323.91 ms`, `0.000227` credits) and matched 15-case evaluation (`11/15` after schema/token tuning; earlier `2/15` attempts preserved). **Gemini remains the default provider**; Adaption is strictly **advisory-only** (blocked from Autonomous & Copilot recovery execution).
+- **Important Scope Note:** The React UI and FastAPI control plane are **not** deployed remotely on Adaption Labs; Section `5.2` compliance remains subject to organizer confirmation. See [docs/ADAPTION_DEPLOYMENT.md](docs/ADAPTION_DEPLOYMENT.md).
 
 ---
 

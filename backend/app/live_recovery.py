@@ -579,6 +579,10 @@ class LiveRecoveryOrchestrator:
             app.status = "revoked"
             inc.pending_approval = app.model_dump()
             raise ValueError("Operating mode changed from COPILOT; pending approval revoked")
+        if inc.investigation and inc.investigation.provider == "adaption_cloud":
+            app.status = "revoked"
+            inc.pending_approval = app.model_dump()
+            raise ValueError("Adaption cloud recommendations are advisory-only and cannot be approved for recovery execution.")
 
         app.status = "approved"
         app.approved_by = "operator"

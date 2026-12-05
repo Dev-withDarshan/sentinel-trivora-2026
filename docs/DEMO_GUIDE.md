@@ -66,3 +66,8 @@ If Gemini API quota or internet connectivity is unavailable during a live presen
 1. Open **Operations → Incident Time Machine**.
 2. Select an archived incident (e.g., `LIVE-INC-EF0858` from Phase 07) and step through the recorded timeline.
 3. **Explicitly inform judges:** This is a **historical read-only replay** of an earlier verified incident stored in SQLite, not a live Gemini call.
+
+## 7. Optional Advisory-Only Adaption Cloud Stack Demo (`feature/adaption-cloud`)
+1. By default, Sentinel AI uses **Gemini (`AI_PROVIDER=gemini`)** for autonomous recovery.
+2. To demonstrate the hosted Adaption Labs inference stack (`stack/sentinel-investigator`, `deepseek-v4-flash`) in **advisory-only** mode, set `AI_PROVIDER=adaption` and `ADAPTION_API_KEY` in `.env` and restart the backend.
+3. Open **Governance → Recovery Trust Center** to view the hosted stack status and verified `LIVE-INC-4AD346` / `11/15` evidence. Both Autonomous and Copilot execution remain blocked for `adaption_cloud` recommendations; use **Manual Restart & Verify** as an independent operator action if needed. Switch back to `AI_PROVIDER=gemini` afterward.

@@ -9,6 +9,7 @@
 - [x] **Automated Test Suites & Build:** `44/44` backend `pytest` tests passing; `5/5` frontend regression tests passing; `tsc && vite build` passing.
 - [x] **Comparative Automated Benchmarks & Matched AI Evaluation:** Deterministic `3/3` (`6.00 s` mean), Gemini `3/3` (`9.48 s` mean), 15-case eval (`15/15` deterministic vs `12/15` Gemini), 11/11 safety scenarios blocked.
 - [x] **Local Linux Container Verification:** Multi-stage `Dockerfile` built (`sentinel-ai:phase10a-test`) and verified end-to-end including Gemini autonomous recovery (`16.82 s`).
+- [x] **Adaption Labs Hosted Inference Stack (`feature/adaption-cloud`):** Dedicated hosted stack `stack/sentinel-investigator` (`deepseek-v4-flash`, `tools=[]`, `agentic_memory=False`, `self_improvement=False`) verified on Live Lab `LIVE-INC-4AD346` (`9323.91 ms`, `0.000227` credits) and 15-case eval (`11/15`), strictly advisory-only while Gemini remains default.
 
 ## 2. Optional / Incomplete Experiments
 - [ ] **Human Manual Recovery Benchmark (`manual_operator`):** Intentionally deferred; never fabricated. Can be run anytime via `.\backend\.venv\Scripts\python.exe backend\benchmark_runner.py --strategy manual --trials 3`.

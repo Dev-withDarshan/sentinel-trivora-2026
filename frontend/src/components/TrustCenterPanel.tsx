@@ -30,6 +30,24 @@ interface TrustCenterData {
     adaption_configured?: boolean;
     adaption_model?: string;
     adaption_advisory_only?: boolean;
+    adaption_evidence?: {
+      last_verified_live?: {
+        incident_id: string;
+        provider: string;
+        model_id: string;
+        status: string;
+        latency_ms: number;
+        cost_credits: number | null;
+        executed_at: string;
+      } | null;
+      matched_eval?: {
+        passed: number;
+        total_cases: number;
+        api_success_count: number;
+        fallback_count: number;
+        total_credits_reported: number;
+      } | null;
+    };
     autonomous_fallback_policy: string;
   };
   audit_integrity: {
@@ -154,8 +172,27 @@ export const TrustCenterPanel: React.FC = () => {
             {data.ai_provider.configured ? data.ai_provider.model_id : 'Fallback only'}
           </div>
           {data.ai_provider.adaption_configured && (
-            <div className="mt-1 font-mono text-[10px] text-[#2DD4BF]">
-              Cloud Stack: {data.ai_provider.adaption_model} (Advisory-Only)
+            <div className="mt-1.5 rounded border border-[#273444] bg-[#0B1018] p-2 text-[10px] space-y-0.5">
+              <div className="font-mono text-[#2DD4BF]">
+                Cloud Stack: {data.ai_provider.adaption_model} · Advisory-Only
+              </div>
+              <div className="text-[#94A3B8]">
+                Key configured (reachability verified only via recorded probes)
+              </div>
+              {data.ai_provider.adaption_evidence?.last_verified_live && (
+                <div className="font-mono text-[#F0F6FC]">
+                  Last verified: {data.ai_provider.adaption_evidence.last_verified_live.incident_id} ·{' '}
+                  {data.ai_provider.adaption_evidence.last_verified_live.latency_ms} ms ·{' '}
+                  {data.ai_provider.adaption_evidence.last_verified_live.cost_credits} cr
+                </div>
+              )}
+              {data.ai_provider.adaption_evidence?.matched_eval && (
+                <div className="font-mono text-[#94A3B8]">
+                  Eval: {data.ai_provider.adaption_evidence.matched_eval.passed}/
+                  {data.ai_provider.adaption_evidence.matched_eval.total_cases} (
+                  {data.ai_provider.adaption_evidence.matched_eval.fallback_count} safe fallbacks)
+                </div>
+              )}
             </div>
           )}
           <div className="mt-1 text-[11px] text-[#94A3B8]">

@@ -523,6 +523,42 @@ async def verify_audit_integrity():
     return orchestrator.memory.verify_audit_chain()
 
 
+def _load_adaption_trust_evidence() -> dict:
+    import json
+
+    evidence_dir = Path(__file__).resolve().parent.parent.parent / "docs" / "evidence"
+    out: dict = {"last_verified_live": None, "matched_eval": None}
+    live_p = evidence_dir / "phase_13_adaption_live_investigation.json"
+    eval_p = evidence_dir / "phase_13_adaption_eval.json"
+    if live_p.exists():
+        try:
+            d = json.loads(live_p.read_text(encoding="utf-8"))
+            out["last_verified_live"] = {
+                "incident_id": d.get("incident_id"),
+                "provider": d.get("provider"),
+                "model_id": d.get("model_id"),
+                "status": d.get("status"),
+                "latency_ms": d.get("latency_ms"),
+                "cost_credits": (d.get("usage") or {}).get("cost"),
+                "executed_at": d.get("executed_at"),
+            }
+        except Exception:
+            pass
+    if eval_p.exists():
+        try:
+            e = json.loads(eval_p.read_text(encoding="utf-8"))
+            out["matched_eval"] = {
+                "passed": e.get("passed"),
+                "total_cases": e.get("total_cases"),
+                "api_success_count": e.get("api_success_count"),
+                "fallback_count": e.get("fallback_count"),
+                "total_credits_reported": e.get("total_credits_reported"),
+            }
+        except Exception:
+            pass
+    return out
+
+
 @app.get("/api/live-lab/trust-center")
 async def get_trust_center():
     return {
@@ -542,6 +578,7 @@ async def get_trust_center():
             "adaption_configured": bool(settings.adaption_api_key.strip()),
             "adaption_model": settings.adaption_model,
             "adaption_advisory_only": True,
+            "adaption_evidence": _load_adaption_trust_evidence(),
             "autonomous_fallback_policy": "deny_autonomous_execution_require_human_review",
         },
         "audit_integrity": orchestrator.memory.verify_audit_chain(),

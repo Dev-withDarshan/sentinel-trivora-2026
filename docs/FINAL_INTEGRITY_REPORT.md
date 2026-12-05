@@ -45,6 +45,8 @@
 
 ---
 
+- **Phase 13B–13D Update (`feature/adaption-cloud`):** Integrated an isolated secondary AI component hosted on Adaption Labs (`Sentinel Investigator`, `stack/sentinel-investigator`, `deepseek-v4-flash`), verified via `LIVE-INC-4AD346` (`9323.91 ms`, `0.000227` credits) and matched evaluation (`11/15`, cumulative `0.008856` credits). Gemini remains default; Adaption is strictly advisory-only (blocked in Autonomous & Copilot pathways). Google Cloud Run remains blocked by inactive billing; Section `5.2` remains subject to organizer confirmation.
+
 ## 3. Separate Readiness Conclusions
 1. **Local Functional Readiness:** **READY** (44/44 backend tests, 5/5 frontend tests, live E2E Gemini recovery verified at `12.46 s`).
 2. **Security & Recovery Safety Readiness:** **READY** (fail-closed operator auth, allowlisted actions, 11/11 adversarial checks blocked, tamper-evident SHA-256 chain; *note: passing controlled tests does not establish production-wide safety or reliability*).

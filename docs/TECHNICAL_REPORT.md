@@ -51,8 +51,9 @@ Telemetry is treated as untrusted data; prompt injection is neutralized (Case `1
 ## 12. Security
 Mutating endpoints require `X-Operator-Token` (`secrets.compare_digest`). Customer checkout (`POST /api/customer/orders`) enforces sliding-window rate limiting (`429`) and bounded FIFO idempotency (`100` keys). Cloud mode (`SENTINEL_ENV=cloud`) disables `/docs`/`/redoc` and restricts CORS.
 
-## 13. Cloud Readiness
-Multi-stage `Dockerfile` (`node:22-alpine` + non-root `python:3.12-slim`), `.dockerignore`, `cloudbuild.yaml`, confirmation-gated `deploy-gcp.ps1` (Secret Manager + `--no-allow-unauthenticated` + `--max-instances 1`), and [docs/CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md) are complete and verified in local Docker. Live Cloud Run deployment is **blocked by inactive billing** on the owner's Google Cloud account.
+## 13. Cloud Readiness & Hybrid Hosted AI Stack
+- **Google Cloud Run:** Multi-stage `Dockerfile` (`node:22-alpine` + non-root `python:3.12-slim`), `.dockerignore`, `cloudbuild.yaml`, confirmation-gated `deploy-gcp.ps1`, and [docs/CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md) are verified in local Docker. Live Cloud Run deployment is **blocked by inactive billing**.
+- **Adaption Labs Hosted Inference Stack (`feature/adaption-cloud`):** Dedicated hosted stack `stack/sentinel-investigator` (`deepseek-v4-flash`, `tools=[]`, `agentic_memory=False`, `self_improvement=False`) verified on Live Lab investigation `LIVE-INC-4AD346` (`9323.91 ms`, `0.000227` credits) and matched 15-case evaluation (`11/15`, cumulative reported Phase 13B+13C credits: `0.008856`). **Gemini remains default** and Adaption is strictly **advisory-only** (blocked in Autonomous & Copilot pathways). Attempt 3 (`11/15`) used schema/token adjustments informed by Attempts 1–2 (`2/15`, `2/15`) on the same dataset; the `8/11` split is not an independent held-out evaluation. The React/FastAPI app itself is not hosted on Adaption Labs; Section `5.2` remains subject to organizer confirmation.
 
 ## 14. Scalability & Reliability
 Current `ProcessSupervisor` and SQLite storage target a single-instance demonstration. Multi-instance production scaling requires externalizing state to Cloud SQL (PostgreSQL), Memorystore (Redis), and independent Cloud Run services.

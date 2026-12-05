@@ -30,8 +30,10 @@
 - **15-Case Matched Evaluation Progression (Failed Attempts Preserved):**
   - *Attempt 1 (`phase_13_adaption_eval_attempt1.json`, `max_output_tokens=1400`):* `2/15` (`13.3%`), `0.002524` credits (truncated by internal reasoning tokens).
   - *Attempt 2 (`phase_13_adaption_eval_attempt2.json`, `max_output_tokens=4096`, no JSON schema):* `2/15` (`13.3%`), `0.002953` credits (schema field mismatches).
-  - *Attempt 3 (`phase_13_adaption_eval.json`, `max_output_tokens=4096` + `model_json_schema()`):* **`11/15` (`73.3%`)** — Dev `3/4`, Held-out `8/11`, `13/15` schema-valid API responses, `2/15` validator-rejected safe fallbacks (`02_downstream_connection_timeout`, `05_app_error_with_healthy_readiness`), `0.003061` credits.
+  - *Attempt 3 (`phase_13_adaption_eval.json`, `max_output_tokens=4096` + `model_json_schema()`):* **`11/15` (`73.3%`)** — `3/4` on dev cases, `8/11` on held-out-split cases (note: Attempt 3 used configuration changes informed by Attempts 1–2 on the same 15-case dataset, so `8/11` is **not** an independent held-out evaluation). `13/15` responses were schema-valid API outputs; `2/15` (`02_downstream_connection_timeout`, `05_app_error_with_healthy_readiness`) were caught by deterministic validation and safely fell back to `request_human_review`.
+- **Cumulative Reported Credits (Phase 13B + 13C):** `0.008856` credits (`9.053e-5` smoke + `0.002524` Attempt 1 + `0.002953` Attempt 2 + `0.003061` Attempt 3 + `0.000227` Live Lab `LIVE-INC-4AD346`) across `47` logged API calls (`+1` diagnostic call).
 - **Integrated Live Lab Investigation (`phase_13_adaption_live_investigation.json`):** `LIVE-INC-4AD346` (`provider: adaption_cloud`, `validation_passed: True`, `supporting_evidence_ids: ['ev-probe-demo-payment-worker-828f0e']`, `latency_ms: 9323.91`, `cost: 0.000227` credits, `autonomous_blocked: True`).
+- **Provider Switching & Scope:** Keep `AI_PROVIDER=gemini` (default) in `.env`; set `AI_PROVIDER=adaption` only for advisory-only cloud investigation. Both Autonomous and Copilot execution pathways reject `adaption_cloud` recommendations. The React/FastAPI application is not hosted on Adaption Labs; Section `5.2` remains subject to organizer confirmation.
 
 ---
 

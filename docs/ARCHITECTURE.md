@@ -130,3 +130,10 @@ flowchart TD
   end
   CR --- Container
 ```
+
+---
+
+## 8. Hybrid Cloud AI Architecture — Adaption Labs Hosted Stack (`feature/adaption-cloud`)
+
+- **Hosted Component:** `Sentinel Investigator` (`stack/sentinel-investigator`, base `deepseek-v4-flash`, `tools=[]`, `agentic_memory=False`, `self_improvement=False`) hosted on Adaption Labs.
+- **Default & Safety Boundary:** `AI_PROVIDER=gemini` remains the default. When `AI_PROVIDER=adaption` is configured, `AdaptionInvestigationProvider` (`provider="adaption_cloud"`) uses the exact same `GeminiInvestigationOutput` schema and `validate_investigation_output()` validator, while `LiveSafetyPolicyEngine` and `approve_pending()` enforce **advisory-only** status (blocking both Autonomous and Copilot recovery execution). The React UI and FastAPI control plane remain local/containerized, not hosted on Adaption Labs.
