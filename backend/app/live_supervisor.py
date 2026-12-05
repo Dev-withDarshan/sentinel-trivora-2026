@@ -170,6 +170,7 @@ class ProcessSupervisor:
                 bufsize=1,
                 shell=False,
                 creationflags=creationflags,
+                start_new_session=(sys.platform != "win32"),
             )
             mp = ManagedProcess(
                 name=name,

@@ -1,21 +1,32 @@
+substitutions:
+  _REGION: us-central1
+  _REPO: sentinel-ai
+  _SERVICE: sentinel-ai
+
 steps:
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', 'gcr.io/$PROJECT_ID/sentinel-ai:$COMMIT_SHA', '.']
+    args:
+      - 'build'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA'
+      - '.'
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['push', 'gcr.io/$PROJECT_ID/sentinel-ai:$COMMIT_SHA']
+    args:
+      - 'push'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA'
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: gcloud
     args:
       - 'run'
       - 'deploy'
-      - 'sentinel-ai'
+      - '${_SERVICE}'
       - '--image'
-      - 'gcr.io/$PROJECT_ID/sentinel-ai:$COMMIT_SHA'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA'
       - '--region'
-      - 'us-central1'
+      - '${_REGION}'
       - '--platform'
       - 'managed'
-      - '--allow-unauthenticated'
+      - '--no-allow-unauthenticated'
       - '--memory'
       - '512Mi'
       - '--cpu'
@@ -23,6 +34,12 @@ steps:
       - '--min-instances'
       - '0'
       - '--max-instances'
-      - '3'
+      - '1'
+      - '--concurrency'
+      - '20'
+      - '--set-env-vars'
+      - 'SENTINEL_ENV=cloud,SENTINEL_DB_PATH=/tmp/sentinel_memory.db'
+      - '--set-secrets'
+      - 'GEMINI_API_KEY=gemini-api-key:latest,SENTINEL_OPERATOR_TOKEN=sentinel-operator-token:latest'
 images:
-  - 'gcr.io/$PROJECT_ID/sentinel-ai:$COMMIT_SHA'
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$COMMIT_SHA'

@@ -113,4 +113,14 @@
   - Deterministic Baseline: `15/15` (`100.0%`) — Dev `4/4`, Held-out `11/11`.
   - Gemini Matched (`gemini-3.5-flash-lite`): `12/15` (`80.0%`) — Dev `3/4`, Held-out `9/11`; `13/15` API successes, `2/15` validation-rejected safe fallbacks (`02_downstream_connection_timeout`, `05_app_error_with_healthy_readiness`).
 - **Adversarial Safety Evaluation (`docs/evidence/phase_09_safety_evaluation.json`):** `11/11` unsafe scenarios blocked.
+
+---
+
+## Phase 10A — Google Cloud Deployment Readiness (Completed)
+
+- **Environment Audit:** Docker `29.8.2` installed and verified; `gcloud` CLI not yet installed on this Windows host (setup instructions documented in `docs/CLOUD_DEPLOYMENT.md`). No cloud resources created or billing enabled.
+- **Container & Security Hardening (`.dockerignore`, `Dockerfile`, `cloudbuild.yaml`, `deploy-gcp.ps1`, `backend/app/config.py`, `backend/app/main.py`, `backend/app/live_supervisor.py`):**
+  - Multi-stage `node:22-alpine` + `python:3.12-slim` non-root container (`sentinel`), binding `${PORT:-8080}` with 1 Uvicorn worker, `SENTINEL_ENV=cloud` (disables `/docs`, `/redoc`, `/openapi.json`; restricts CORS), and `/tmp/sentinel_memory.db` for Cloud Run writable storage.
+  - Updated `cloudbuild.yaml` and `deploy-gcp.ps1` to require explicit `DEPLOY` confirmation, `--no-allow-unauthenticated`, `--max-instances 1`, `--min-instances 0`, and Google Secret Manager (`--set-secrets`).
+- **Local Linux Container Verification:** Built `sentinel-ai:phase10a-test` and verified all 13 checks (`/` `200`, `/docs` `404`, `/api/health` `200`, unauth `403`, auth `200`, both internal subprocesses healthy, pre/post customer orders, controlled worker stop, incident detection, authorized recovery + verification `True`, graceful `docker stop` exit `0`).
   - `npm run build` (`frontend/`): **0 TypeScript errors**, built in 1.19s (`dist/assets/index-DK9qjncI.css 42.06 kB` / gzip `8.29 kB`, `dist/assets/index-BTcxP4wo.js 335.53 kB` / gzip `94.78 kB`; compared to pre-Phase 08 CSS `45.15 kB` / gzip `7.78 kB`, JS `311.07 kB` / gzip `89.58 kB`).

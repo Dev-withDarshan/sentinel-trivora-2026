@@ -116,23 +116,33 @@ async def lifespan(_app: FastAPI):
         live_supervisor.stop_all_sync()
 
 
-app = FastAPI(
-    title="Sentinel AI — Autonomous Resilience Engine",
-    version="1.0.0",
-    lifespan=lifespan,
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
+_is_cloud = settings.sentinel_env.strip().lower() == "cloud"
+_cors_origins = (
+    [o.strip() for o in settings.sentinel_cors_origins.split(",") if o.strip()]
+    if _is_cloud
+    else [
         "http://127.0.0.1:5173",
         "http://localhost:5173",
         "http://127.0.0.1:8000",
         "http://localhost:8000",
-    ],
+    ]
+)
+
+app = FastAPI(
+    title="Sentinel AI — Autonomous Resilience Engine",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url=None if _is_cloud else "/docs",
+    redoc_url=None if _is_cloud else "/redoc",
+    openapi_url=None if _is_cloud else "/openapi.json",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"] if _is_cloud else ["*"],
+    allow_headers=["Content-Type", "X-Operator-Token"] if _is_cloud else ["*"],
 )
 
 

@@ -14,7 +14,9 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
-    sentinel_mode: str = "autonomous"  # "autonomous" | "assisted"
+    sentinel_env: str = "local"  # "local" | "cloud"
+    sentinel_cors_origins: str = ""
+    sentinel_mode: str = "autonomous"  # Simulation Sandbox mode: "autonomous" | "assisted"
     telemetry_interval_sec: float = 1.5
     sentinel_db_path: str = "sentinel_memory.db"
     sentinel_operator_token: str = ""

@@ -63,3 +63,8 @@ LiveSafetyPolicyEngine (Independent 13+ Rule Check: Mode, E-Stop, Circuit Breake
 
 - **Benchmark Runner (`backend/benchmark_runner.py`, `docs/BENCHMARK_METHODOLOGY.md`)**: Executes isolated, matched `demo-payment-worker` termination trials across `deterministic_rule_based`, `gemini_autonomous`, and interactive `manual_operator` strategies without contaminating operational SQLite memory.
 - **Matched AI Evaluation (`backend/app/live_evaluator.py`, `backend/eval_fixtures/live_eval_cases.py`)**: Evaluates deterministic and Gemini investigators on identical 15-case (`dev` + `held_out`) evidence snapshots, separating raw model recommendations from independent validation and final safety outcomes, served to the UI via `GET /api/eval/phase09`.
+
+## 7. Phase 10A — Cloud Run Deployment Readiness
+
+- **Hardened Single-Container Build (`Dockerfile`, `.dockerignore`)**: Multi-stage `node:22-alpine` + non-root `python:3.12-slim` image running 1 Uvicorn worker bound to `${PORT:-8080}` with `SENTINEL_ENV=cloud`, `/docs` disabled, restricted CORS, and `/tmp/sentinel_memory.db`.
+- **IAM & Secret Governance (`deploy-gcp.ps1`, `cloudbuild.yaml`, `docs/CLOUD_DEPLOYMENT.md`)**: Enforces `--no-allow-unauthenticated`, `--max-instances 1`, `--min-instances 0`, and Google Secret Manager injection for `GEMINI_API_KEY` and `SENTINEL_OPERATOR_TOKEN`.
