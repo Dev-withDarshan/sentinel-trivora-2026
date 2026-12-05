@@ -3,19 +3,44 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
+import secrets
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .config import settings
 from .evaluator import run_evaluation_suite
 from .healer import SelfHealingOrchestrator
+from .live_monitor import LiveLabMonitor
+from .live_supervisor import PortInUseError, ProcessSupervisor
 from .models import ChaosType
 
 orchestrator = SelfHealingOrchestrator()
+live_supervisor = ProcessSupervisor(
+    order_port=settings.live_lab_order_port,
+    payment_port=settings.live_lab_payment_port,
+)
+live_supervisor.register_atexit()
+live_monitor = LiveLabMonitor(live_supervisor)
 _ws_clients: set[WebSocket] = set()
+_probe_in_flight = False
+
+
+def require_operator_token(x_operator_token: str | None = Header(default=None)) -> None:
+    expected = settings.sentinel_operator_token.strip()
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="Operator authentication is not configured. Set SENTINEL_OPERATOR_TOKEN in environment.",
+        )
+    provided = x_operator_token.strip() if x_operator_token else ""
+    if not provided or not secrets.compare_digest(provided, expected):
+        raise HTTPException(
+            status_code=403,
+            detail="Unauthorized: missing or invalid X-Operator-Token header.",
+        )
 
 
 def _build_snapshot() -> dict:
@@ -32,6 +57,8 @@ def _build_snapshot() -> dict:
         "analytics": orchestrator.get_analytics().model_dump(),
         "audit_logs": [a.model_dump() for a in orchestrator.memory.list_audits(limit=30)],
         "memory": orchestrator.memory.list_memory(limit=15),
+        "live_lab": live_monitor.get_snapshot(),
+        "operator_auth_configured": bool(settings.sentinel_operator_token.strip()),
     }
 
 
@@ -50,9 +77,22 @@ async def _broadcast_snapshot() -> None:
 
 
 async def _telemetry_loop() -> None:
+    global _probe_in_flight
     while True:
         try:
             await orchestrator.step_cycle()
+            if (
+                not _probe_in_flight
+                and (
+                    live_supervisor.is_owned_running("demo-order-api")
+                    or live_supervisor.is_owned_running("demo-payment-worker")
+                )
+            ):
+                _probe_in_flight = True
+                try:
+                    await live_monitor.probe_all()
+                finally:
+                    _probe_in_flight = False
             await _broadcast_snapshot()
         except Exception:
             pass
@@ -66,6 +106,8 @@ async def lifespan(_app: FastAPI):
         yield
     finally:
         task.cancel()
+        await live_monitor.aclose()
+        live_supervisor.stop_all_sync()
 
 
 app = FastAPI(
@@ -96,6 +138,11 @@ class ModeRequest(BaseModel):
     mode: str
 
 
+class LiveOrderRequest(BaseModel):
+    item: str = Field(default="cloud-compute-unit", min_length=1, max_length=64)
+    amount_usd: float = Field(default=25.0, gt=0, le=10000)
+
+
 @app.get("/api/health")
 async def health():
     return {
@@ -103,6 +150,7 @@ async def health():
         "service": "sentinel-ai",
         "ai_mode": "live-gemini" if orchestrator.investigator.is_live_gemini else "local-fallback",
         "operation_mode": orchestrator.operation_mode,
+        "operator_auth_configured": bool(settings.sentinel_operator_token.strip()),
     }
 
 
@@ -110,6 +158,8 @@ async def health():
 async def get_state():
     return _build_snapshot()
 
+
+# --- Simulation Sandbox Endpoints ---
 
 @app.post("/api/chaos/inject")
 async def inject_chaos(req: ChaosRequest):
@@ -163,6 +213,100 @@ async def set_mode(req: ModeRequest):
 @app.post("/api/eval/run")
 async def run_eval():
     return run_evaluation_suite(orchestrator.investigator)
+
+
+# --- Live Infrastructure Lab Endpoints (Real Measured Subprocesses) ---
+
+@app.get("/api/live-lab/state")
+async def get_live_lab_state():
+    return {
+        "live_lab": live_monitor.get_snapshot(),
+        "operator_auth_configured": bool(settings.sentinel_operator_token.strip()),
+    }
+
+
+@app.post("/api/live-lab/start", dependencies=[Depends(require_operator_token)])
+async def start_live_lab():
+    try:
+        started = await live_supervisor.start_all()
+    except PortInUseError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+    # Wait briefly for uvicorn sockets to bind, then run independent health probes
+    for _ in range(15):
+        probes = await live_monitor.probe_all()
+        if probes["demo-order-api"]["ok"] and probes["demo-payment-worker"]["ok"]:
+            break
+        await asyncio.sleep(0.25)
+
+    orchestrator.memory.add_audit(
+        actor="operator",
+        action="live_lab_start",
+        target="demo-order-api,demo-payment-worker",
+        outcome="started",
+        details="Authorized start of Live Infrastructure Lab demo processes",
+    )
+    await _broadcast_snapshot()
+    return {"started": started, "live_lab": live_monitor.get_snapshot()}
+
+
+@app.post("/api/live-lab/stop", dependencies=[Depends(require_operator_token)])
+async def stop_live_lab():
+    stopped = await live_supervisor.stop_all()
+    await live_monitor.probe_all()
+    orchestrator.memory.add_audit(
+        actor="operator",
+        action="live_lab_stop",
+        target="demo-order-api,demo-payment-worker",
+        outcome="stopped",
+        details="Authorized shutdown of Live Infrastructure Lab demo processes",
+    )
+    await _broadcast_snapshot()
+    return {"stopped": stopped, "live_lab": live_monitor.get_snapshot()}
+
+
+@app.post("/api/live-lab/orders")
+async def create_live_order(req: LiveOrderRequest):
+    tx = await live_monitor.execute_synthetic_order(item=req.item, amount_usd=req.amount_usd)
+    await _broadcast_snapshot()
+    return tx
+
+
+@app.post("/api/live-lab/chaos/stop-payment", dependencies=[Depends(require_operator_token)])
+async def stop_payment_worker_chaos():
+    res = await live_supervisor.stop_service("demo-payment-worker")
+    await asyncio.sleep(0.2)
+    probes = await live_monitor.probe_all()
+    orchestrator.memory.add_audit(
+        actor="operator",
+        action="live_lab_stop_payment_worker",
+        target="demo-payment-worker",
+        outcome="stopped",
+        details="Authorized controlled failure: stopped owned demo-payment-worker process",
+    )
+    await _broadcast_snapshot()
+    return {"stop_result": res, "probes": probes, "live_lab": live_monitor.get_snapshot()}
+
+
+@app.post("/api/live-lab/recover/restart-payment", dependencies=[Depends(require_operator_token)])
+async def recover_payment_worker():
+    restart_res = await live_supervisor.restart_service("demo-payment-worker")
+    # Wait briefly for worker socket before starting independent verification probes
+    await asyncio.sleep(0.8)
+    verification = await live_monitor.verify_recovery(consecutive_required=3, timeout_seconds=15.0)
+    orchestrator.memory.add_audit(
+        actor="operator",
+        action="live_lab_restart_payment_worker",
+        target="demo-payment-worker",
+        outcome="verified" if verification["verified"] else "verification_failed",
+        details=verification["summary"],
+    )
+    await _broadcast_snapshot()
+    return {
+        "restart_result": restart_res,
+        "verification": verification,
+        "live_lab": live_monitor.get_snapshot(),
+    }
 
 
 @app.websocket("/ws/stream")

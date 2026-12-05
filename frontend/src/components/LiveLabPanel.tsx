@@ -1,0 +1,371 @@
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  KeyRound,
+  Play,
+  RotateCw,
+  Send,
+  Server,
+  Square,
+  Terminal,
+  XCircle,
+} from 'lucide-react';
+import type { LiveLabSnapshot } from '../types';
+
+interface Props {
+  liveLab: LiveLabSnapshot | undefined;
+  operatorAuthConfigured: boolean;
+}
+
+export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured }) => {
+  const [operatorToken, setOperatorToken] = useState(
+    () => sessionStorage.getItem('sentinel_operator_token') ?? ''
+  );
+  const [item, setItem] = useState('cloud-compute-unit');
+  const [amountUsd, setAmountUsd] = useState('25.00');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const handleTokenChange = (val: string) => {
+    setOperatorToken(val);
+    sessionStorage.setItem('sentinel_operator_token', val);
+  };
+
+  const callControl = async (path: string, label: string) => {
+    const trimmed = operatorToken.trim();
+    if (!trimmed) {
+      setActionError(
+        'Enter your local SENTINEL_OPERATOR_TOKEN from the root .env file into the X-Operator-Token field first.'
+      );
+      return;
+    }
+    setBusy(label);
+    setActionError(null);
+    try {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Operator-Token': trimmed,
+        },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setActionError(err.detail || `Request failed (${res.status})`);
+      }
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Network error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const sendOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy('order');
+    setActionError(null);
+    try {
+      const res = await fetch('/api/live-lab/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          item: item.trim() || 'cloud-compute-unit',
+          amount_usd: Number(amountUsd) || 25.0,
+        }),
+      });
+      if (!res.ok && res.status !== 502 && res.status !== 504) {
+        const err = await res.json().catch(() => ({}));
+        setActionError(err.detail || `Order request failed (${res.status})`);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Order error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const services = liveLab?.services ?? [];
+  const txCounts = liveLab?.transaction_counts ?? { success: 0, failed: 0 };
+  const verification = liveLab?.last_verification ?? null;
+
+  return (
+    <div className="space-y-4">
+      {/* Header & Operator Auth */}
+      <div className="rounded-xl border border-emerald-500/30 bg-slate-900/80 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Server className="h-4 w-4 text-emerald-400" />
+              <h2 className="text-sm font-bold tracking-wide text-emerald-300 uppercase">
+                Live Infrastructure Lab — Measured Telemetry
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Real local HTTP subprocesses on 127.0.0.1:8001 &amp; 127.0.0.1:8002. Completely
+              isolated from the Simulation Sandbox.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1">
+              <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+              <input
+                type="password"
+                value={operatorToken}
+                onChange={(e) => handleTokenChange(e.target.value)}
+                placeholder={
+                  operatorAuthConfigured
+                    ? 'Enter X-Operator-Token'
+                    : 'SENTINEL_OPERATOR_TOKEN unset'
+                }
+                className="w-48 bg-transparent text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none"
+              />
+            </div>
+            <button
+              onClick={() => callControl('/api/live-lab/start', 'start')}
+              disabled={busy !== null}
+              className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5" /> Start Lab
+            </button>
+            <button
+              onClick={() => callControl('/api/live-lab/stop', 'stop')}
+              disabled={busy !== null}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+            >
+              <Square className="h-3.5 w-3.5" /> Stop Lab
+            </button>
+          </div>
+        </div>
+
+        {!operatorAuthConfigured && (
+          <div className="mt-2 rounded border border-amber-500/30 bg-amber-950/30 px-3 py-1.5 text-xs text-amber-300">
+            Fail-closed security active: set <code>SENTINEL_OPERATOR_TOKEN</code> in{' '}
+            <code>.env</code> and restart the backend to enable Start/Stop/Failure/Recovery actions.
+          </div>
+        )}
+
+        {actionError && (
+          <div className="mt-2 rounded border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs text-rose-300">
+            {actionError}
+          </div>
+        )}
+      </div>
+
+      {/* Real Services Status Grid */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {services.map((svc) => (
+          <div
+            key={svc.service}
+            className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-mono text-sm font-bold text-slate-100">{svc.service}</h3>
+                <p className="font-mono text-xs text-slate-400">
+                  {svc.url} {svc.pid ? `· PID ${svc.pid}` : '· Stopped'}
+                </p>
+              </div>
+              <div className="flex flex-col items-end gap-1 text-[11px] font-semibold">
+                <span
+                  className={`rounded px-2 py-0.5 ${
+                    svc.process_alive
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-rose-500/15 text-rose-300'
+                  }`}
+                >
+                  Process: {svc.process_alive ? 'ALIVE' : 'DOWN'}
+                </span>
+                <span
+                  className={`rounded px-2 py-0.5 ${
+                    svc.readiness_ok
+                      ? 'bg-cyan-500/15 text-cyan-300'
+                      : 'bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  /healthz: {svc.readiness_ok ? `200 OK` : svc.error_class.toUpperCase()}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2 text-center text-xs">
+              <div className="rounded bg-slate-950/70 p-2">
+                <div className="text-[10px] text-slate-400 uppercase">HTTP Latency</div>
+                <div className="font-mono font-semibold text-cyan-300">
+                  {svc.latency_ms !== null ? `${svc.latency_ms}ms` : 'N/A'}
+                </div>
+              </div>
+              <div className="rounded bg-slate-950/70 p-2">
+                <div className="text-[10px] text-slate-400 uppercase">
+                  Avail ({svc.observation_window_size}w)
+                </div>
+                <div className="font-mono font-semibold text-emerald-300">
+                  {svc.availability_pct !== null ? `${svc.availability_pct}%` : 'N/A'}
+                </div>
+              </div>
+              <div className="rounded bg-slate-950/70 p-2">
+                <div className="text-[10px] text-slate-400 uppercase">Probes OK/Fail</div>
+                <div className="font-mono font-semibold text-slate-200">
+                  {svc.probe_success_count} /{' '}
+                  <span className="text-rose-400">{svc.probe_failed_count}</span>
+                </div>
+              </div>
+              <div className="rounded bg-slate-950/70 p-2">
+                <div className="text-[10px] text-slate-400 uppercase">CPU / Mem</div>
+                <div className="font-mono text-[11px] text-slate-500">N/A</div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Controlled Failure, Manual Recovery, Synthetic Order Form & Verification */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-6">
+          {/* Synthetic Demo Order Form */}
+          <form
+            onSubmit={sendOrder}
+            className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-200">
+                Synthetic Demo Order Transaction
+              </h3>
+              <span className="font-mono text-xs text-slate-400">
+                Txns: <span className="text-emerald-400">{txCounts.success} OK</span> /{' '}
+                <span className="text-rose-400">{txCounts.failed} Fail</span>
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={item}
+                onChange={(e) => setItem(e.target.value)}
+                placeholder="Item name"
+                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"
+              />
+              <input
+                type="number"
+                step="0.01"
+                value={amountUsd}
+                onChange={(e) => setAmountUsd(e.target.value)}
+                className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"
+              />
+              <button
+                type="submit"
+                disabled={busy !== null}
+                className="flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-cyan-500 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" /> Send Order
+              </button>
+            </div>
+
+            {liveLab && liveLab.recent_transactions.length > 0 && (
+              <div className="max-h-32 space-y-1 overflow-y-auto font-mono text-[11px]">
+                {liveLab.recent_transactions.slice(0, 5).map((tx, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between rounded bg-slate-950/70 px-2.5 py-1"
+                  >
+                    <span className={tx.ok ? 'text-emerald-400' : 'text-rose-400'}>
+                      {tx.ok ? '200 OK' : `${tx.http_status ?? 'ERR'} ${tx.error_class}`}
+                    </span>
+                    <span className="text-slate-400">{tx.item}</span>
+                    <span className="text-slate-500">{tx.duration_ms}ms</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </form>
+
+          {/* Controlled Failure & Manual Recovery Controls */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-200">
+              Controlled Failure &amp; Authorized Manual Recovery
+            </h3>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => callControl('/api/live-lab/chaos/stop-payment', 'fail')}
+                disabled={busy !== null}
+                className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/25 disabled:opacity-50"
+              >
+                <XCircle className="h-3.5 w-3.5" />
+                {busy === 'fail' ? 'Stopping...' : 'Stop Payment Worker (Failure)'}
+              </button>
+              <button
+                onClick={() => callControl('/api/live-lab/recover/restart-payment', 'recover')}
+                disabled={busy !== null}
+                className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+                {busy === 'recover'
+                  ? 'Restarting & Verifying...'
+                  : 'Restart Payment Worker & Verify'}
+              </button>
+            </div>
+
+            {verification && (
+              <div
+                className={`rounded-lg border p-3 text-xs ${
+                  verification.verified
+                    ? 'border-emerald-500/30 bg-emerald-950/20'
+                    : 'border-rose-500/30 bg-rose-950/20'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-semibold">
+                  {verification.verified ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  ) : (
+                    <XCircle className="h-4 w-4 text-rose-400" />
+                  )}
+                  <span className={verification.verified ? 'text-emerald-300' : 'text-rose-300'}>
+                    {verification.summary}
+                  </span>
+                </div>
+                <div className="mt-2 space-y-1 font-mono text-[11px] text-slate-300">
+                  {verification.checks.map((c, i) => (
+                    <div key={i} className="flex justify-between rounded bg-slate-950/70 px-2 py-1">
+                      <span>
+                        Check #{i + 1}: pay={c.payment_health_status ?? 'ERR'} ({c.payment_latency_ms}ms)
+                        · ord={c.order_health_status ?? 'ERR'} ({c.order_latency_ms}ms) · txn=
+                        {c.transaction_status ?? 'ERR'} ({c.transaction_duration_ms}ms)
+                      </span>
+                      <span className={c.cycle_ok ? 'text-emerald-400' : 'text-rose-400'}>
+                        {c.cycle_ok ? 'PASS' : 'FAIL'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Real Subprocess Logs */}
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 lg:col-span-6">
+          <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-200">
+            <Terminal className="h-4 w-4 text-emerald-400" />
+            Real Subprocess Logs (Order API &amp; Payment Worker)
+          </h3>
+          <div className="max-h-80 space-y-1 overflow-y-auto font-mono text-[11px]">
+            {(liveLab?.logs ?? []).length === 0 ? (
+              <div className="text-slate-500">
+                No subprocess logs yet. Start the Live Lab to stream real service logs.
+              </div>
+            ) : (
+              (liveLab?.logs ?? []).map((l, idx) => (
+                <div key={idx} className="flex items-start gap-2 rounded bg-slate-950/70 px-2 py-1">
+                  <span className="shrink-0 text-slate-500">
+                    {new Date(l.timestamp).toLocaleTimeString()}
+                  </span>
+                  <span className="shrink-0 text-emerald-400">{l.service}</span>
+                  <span className="text-slate-300 break-all">{l.message}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -161,6 +161,74 @@ export interface AnalyticsSummary {
   operation_mode: 'autonomous' | 'assisted';
 }
 
+export interface LiveLabService {
+  service: string;
+  port: number;
+  url: string;
+  process_alive: boolean;
+  pid: number | null;
+  started_at: string | null;
+  exit_code: number | null;
+  readiness_ok: boolean;
+  http_status: number | null;
+  latency_ms: number | null;
+  error_class: string;
+  last_probe_at: string | null;
+  availability_pct: number | null;
+  observation_window_size: number;
+  probe_success_count: number;
+  probe_failed_count: number;
+  cpu_pct: number | null;
+  memory_pct: number | null;
+  metrics_note: string;
+}
+
+export interface LiveLabTransaction {
+  timestamp: string;
+  ok: boolean;
+  http_status: number | null;
+  duration_ms: number;
+  item: string;
+  amount_usd: number;
+  body: Record<string, unknown>;
+  error_class: string;
+}
+
+export interface LiveLabVerification {
+  verified: boolean;
+  consecutive_passed: number;
+  consecutive_required: number;
+  started_at: string;
+  completed_at: string;
+  summary: string;
+  checks: Array<{
+    timestamp: string;
+    cycle_ok: boolean;
+    payment_health_status: number | null;
+    payment_latency_ms: number;
+    order_health_status: number | null;
+    order_latency_ms: number;
+    transaction_status: number | null;
+    transaction_duration_ms: number;
+    correlation_id: string | null;
+  }>;
+}
+
+export interface LiveLabSnapshot {
+  services: LiveLabService[];
+  transaction_availability: boolean;
+  transaction_counts: { success: number; failed: number };
+  recent_transactions: LiveLabTransaction[];
+  logs: Array<{
+    timestamp: string;
+    service: string;
+    level: string;
+    correlation_id: string;
+    message: string;
+  }>;
+  last_verification: LiveLabVerification | null;
+}
+
 export interface ClusterSnapshot {
   services: ServiceNode[];
   logs: LogEntry[];
@@ -179,6 +247,8 @@ export interface ClusterSnapshot {
     mttr_seconds: number;
     created_at: string;
   }>;
+  live_lab?: LiveLabSnapshot;
+  operator_auth_configured?: boolean;
 }
 
 export interface EvalRunResult {

@@ -10,8 +10,14 @@
    - Verified Python `3.14.4`, `pip 26.3`, Node.js `v24.20.0`, npm `11.19.0`, Git `2.48.1`.
    - Verified both local servers (`8000` and `5173`), Vite proxy, `/docs` (`200`), `/api/state`, and `/api/eval/run` (`5/5` in `local-fallback` mode).
    - Identified simulated vs real gaps (see `docs/EVALUATION_AND_HONESTY_PLAN.md`).
-3. **Phase 03 — Baseline Protection & Engineering Foundation** *(Current)*
-   - Hardened `.gitignore`, froze `backend/requirements.lock.txt`, created `AGENTS.md`, and documented Live Infrastructure & Evaluation plans.
+3. **Phase 03 — Baseline Protection & Engineering Foundation**
+   - Hardened `.gitignore`, froze `backend/requirements.lock.txt`, created `AGENTS.md`, initialized local Git repo, and created baseline commit `2eb43ad` (`v0.1.0-baseline`).
+4. **Phase 04A — Real Infrastructure Foundation (Live Infrastructure Lab)** *(Completed & Manually Accepted)*
+   - Implemented real `Demo Order API` (`:8001`) and supervised `Demo Payment Worker` (`:8002`) under `backend/live_lab/`.
+   - Implemented safe `ProcessSupervisor` (`backend/app/live_supervisor.py`) with strict allowlist, port-conflict detection, bounded log capture, and `atexit`/lifespan cleanup.
+   - Implemented independent `LiveLabMonitor` (`backend/app/live_monitor.py`) with persistent HTTP connection pooling (`trust_env=False`), monotonic latency, availability window, and 3-check recovery verification.
+   - Added fail-closed `X-Operator-Token` authentication (`SENTINEL_OPERATOR_TOKEN`) on mutating Live Lab control endpoints.
+   - Verified: 9/9 `pytest` tests passed, clean `npm run build`, 10/10 normal transactions (~6.00 ms median latency), genuine `502` outage failure, 3/3 independent recovery checks, 5/5 post-recovery transactions, and 6/6 manual acceptance tests confirmed by project owner.
 
 ## Known Baseline Limitations
 - Target services are currently in-memory `ServiceNode` simulations rather than real processes.
