@@ -8,20 +8,20 @@
 
 ---
 
-## 1. Summary of 20 Audit Categories
+## 1. Summary of 20 Audit Categories (17 PASS, 2 PARTIAL, 1 BLOCKED)
 
 | Audit | Category | Status | Key Evidence |
 | :--- | :--- | :--- | :--- |
 | **01** | Repository Integrity | **PASS** | `main` (`417ad31`) synced with `origin/main`; 9 tags pushed; `origin` default branch is `main` (full contents present, `LICENSE` preserved). |
 | **02** | Source Code Integrity | **PASS** | Zero broken imports, bounded collections (`_MAX_CUSTOMER_IDEMPOTENCY=100`, `deque(maxlen=...)`), clean `lifespan` cleanup. |
-| **03** | Dependency Integrity | **PASS** | `pip check`: `No broken requirements found.`; `npm audit --omit=dev`: `0` vulnerabilities across `103` prod deps. |
+| **03** | Dependency Integrity | **PASS** | `pip check`: `No broken requirements found.` (resolution check only; `pip-audit`/`safety` not installed for Python CVE scan); `npm audit --omit=dev`: `0` vulnerabilities across `103` prod deps. |
 | **04** | Complete Automated Test Suite | **PASS** | Backend `pytest backend/tests -v`: **44 passed, 0 failed** (`51.95s`); Frontend `npm test`: **5 passed**; `tsc && vite build`: **0 errors** (`1.45s`). |
 | **05** | API Integrity | **PASS** | `/api/health` (`200`), `/api/state` (`200`), `/api/eval/phase09` (`200`), `/api/live-lab/trust-center` (`200`), `/api/audit/verify` (`200`), `/ws/stream` connected. |
 | **06** | Real Infrastructure Integrity | **PASS** | Real `demo-order-api` (`PID 28120`, `64.92 MiB`, `44.82 ms`) & `demo-payment-worker` (`PID 26256`, `59.39 MiB`, `3.85 ms`) supervised; separate from 6-node Simulator. |
 | **07** | Anomaly Detection Integrity | **PASS** | Consecutive probe failures trigger correlated incident; healthy Order API does not mask checkout `502` failure; duplicate alerts suppressed. |
 | **08** | Gemini Intelligence Integrity | **PASS** | Live `gemini-3.5-flash-lite` structured output, `ev-*` snapshot binding, validator, sanitization, fallback blocks autonomous execution. |
 | **09** | Recovery Safety Integrity | **PASS** | Observe, Copilot, Autonomous modes, E-Stop, queued E-Stop block, stale/revoked approval rejection, circuit breaker, `11/11` adversarial checks blocked. |
-| **10** | Final End-to-End Recovery Experiment | **PASS** | `LIVE-INC-7BF9D4`: `PID 26256 → 30792`, `gemini-3.5-flash-lite`, `policy=allow`, `3/3` verification (`true`), total **`12460.14 ms` (`12.46 s`)**, txns `200 → 502 → 200`. |
+| **10** | Final End-to-End Recovery Experiment | **PASS** | `LIVE-INC-7BF9D4`: `PID 26256 → 30792`, `gemini-3.5-flash-lite`, `policy=allow`, `3/3` verification (`true`), total **`12460.14 ms` (`12.46 s`)**; pre-outage recorded metric (`11.69 ms`, `idempotent_replay: true`) is the idempotent replay check after the fresh order; outage `502` → post-recovery `200`. |
 | **11** | Customer Application Integrity | **PASS** | CloudStore catalog, server pricing, idempotency replay (`idempotent_replay: true`), rate limit (`429`), standalone `/?view=customer`, no management privilege. |
 | **12** | Incident Replay & Data Integrity | **PASS** | SQLite archive (`2` incidents in audit session), read-only replay, SHA-256 chain verified (`valid: true`, `18` entries); tamper-evident (not immutable). |
 | **13** | Frontend & Demonstration Integrity | **PARTIAL** | `tsc && vite build` + 5 UI regression tests pass + owner manual inspection; automated headless screenshots **BLOCKED** by missing `DevToolsActivePort`. |
@@ -35,8 +35,11 @@
 
 ---
 
-## 2. Defects & Fixes
-- **P2 (Audit Script Bug, Fixed):** `backend/audit_runner.py` initially matched a historical resolved incident (`LIVE-INC-EF0858`) instead of waiting for the newly triggered incident, and referenced `p7["recovery_duration_ms"]` instead of `p7["autonomous_incident"]["stage_timings_ms"]["fault_to_resolution_ms"]`. Fixed in `backend/audit_runner.py` and re-verified (`LIVE-INC-7BF9D4` resolved in `12460.14 ms`).
+## 2. Defects, Audit-Runner Attempts & Fixes
+- **P2 (Audit Script Defects, Documented & Fixed):**
+  - *Attempt 1:* `backend/audit_runner.py` failed with `KeyError: 'recovery_duration_ms'` when reading `phase_07_demo.json`.
+  - *Attempt 2:* `backend/audit_runner.py` matched the historical archived incident (`LIVE-INC-EF0858`) instead of waiting for the newly triggered incident.
+  - *Attempt 3 (Fixed):* Updated `backend/audit_runner.py` to read `p7["autonomous_incident"]["stage_timings_ms"]["fault_to_resolution_ms"]` and filter out `pre_existing_ids`, then verified `LIVE-INC-7BF9D4` (`12460.14 ms`).
 - **P1 External Blocker (Not an App Defect):** Google Cloud Billing account inactive (`billingEnabled: False`), blocking Phase 10B live Cloud Run deployment.
 - **P3 Environmental Limitation:** Automated headless browser capture blocked by missing Chrome `DevToolsActivePort` on Windows host.
 
