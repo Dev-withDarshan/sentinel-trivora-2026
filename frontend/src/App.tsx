@@ -24,6 +24,7 @@ import { EvalAndAuditTab } from './components/EvalAndAuditTab';
 import { IncidentPanel } from './components/IncidentPanel';
 import { IncidentTimeMachine } from './components/IncidentTimeMachine';
 import { LiveLabPanel } from './components/LiveLabPanel';
+import type { LiveTelemetrySample } from './components/LiveTelemetryCharts';
 import { MetricsChart } from './components/MetricsChart';
 import { OverviewWorkspace } from './components/OverviewWorkspace';
 import { RecoveryLifecycleTimeline } from './components/RecoveryLifecycleTimeline';
@@ -91,6 +92,7 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<string>('');
   const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [geminiModel, setGeminiModel] = useState('gemini-3.5-flash-lite');
+  const [telemetrySamples, setTelemetrySamples] = useState<LiveTelemetrySample[]>([]);
 
   const [operatorToken, setOperatorToken] = useState<string>(
     () => (typeof window !== 'undefined' ? sessionStorage.getItem('sentinel_operator_token') ?? '' : '')
@@ -113,12 +115,46 @@ export default function App() {
     let ws: WebSocket | null = null;
     let pollTimer: number | null = null;
 
+    const recordTelemetrySample = (data: ClusterSnapshot) => {
+      const lab = data.live_lab;
+      if (!lab?.lab_active) {
+        setTelemetrySamples((prev) => (prev.length > 0 ? [] : prev));
+        return;
+      }
+      const orderSvc = lab.services.find((s) => s.service === 'demo-order-api');
+      const paySvc = lab.services.find((s) => s.service === 'demo-payment-worker');
+      const ts = orderSvc?.last_probe_at || paySvc?.last_probe_at;
+      if (!ts) return;
+      const tsMs = Date.parse(ts);
+      if (Number.isNaN(tsMs)) return;
+
+      const sample: LiveTelemetrySample = {
+        timestamp: ts,
+        tsMs,
+        orderCpuPct: orderSvc?.cpu_pct ?? null,
+        paymentCpuPct: paySvc?.cpu_pct ?? null,
+        orderMemMib: orderSvc?.memory_mib ?? null,
+        paymentMemMib: paySvc?.memory_mib ?? null,
+        orderLatencyMs: orderSvc?.latency_ms ?? null,
+        paymentLatencyMs: paySvc?.latency_ms ?? null,
+        orderAvailPct: orderSvc?.availability_pct ?? null,
+        paymentAvailPct: paySvc?.availability_pct ?? null,
+      };
+      setTelemetrySamples((prev) => {
+        if (prev.length > 0 && prev[prev.length - 1].timestamp === ts) {
+          return prev;
+        }
+        return [...prev.slice(-39), sample];
+      });
+    };
+
     const fetchState = async () => {
       try {
         const res = await fetch('/api/state');
         if (res.ok) {
           const data: ClusterSnapshot = await res.json();
           setSnapshot(data);
+          recordTelemetrySample(data);
           setLastUpdated(new Date().toLocaleTimeString());
         }
       } catch {
@@ -147,6 +183,7 @@ export default function App() {
         try {
           const data: ClusterSnapshot = JSON.parse(ev.data);
           setSnapshot(data);
+          recordTelemetrySample(data);
           setLastUpdated(new Date().toLocaleTimeString());
         } catch {
           // ignore malformed frames
@@ -241,23 +278,37 @@ export default function App() {
 
   const latestVerifiedRecovery = liveLab?.last_verification;
 
+  const handleTopBarEmergencyStop = async () => {
+    if (!operatorToken.trim()) {
+      setTheaterMode(false);
+      setWorkspace('live_lab');
+      return;
+    }
+    try {
+      await fetch('/api/live-lab/emergency-stop', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ active: !emergencyStopped }),
+      });
+    } catch {
+      // ignore transient errors; LiveLabPanel surfaces detailed errors
+    }
+  };
+
   const renderSidebarContent = (isMobile = false) => (
-    <div className="flex h-full flex-col justify-between bg-[#101722] border-r border-[#273444]">
-      <div className="p-3 space-y-5">
+    <div className="flex h-full flex-col justify-between bg-[#0F1622] border-r border-[#222E3D]">
+      <div className="p-3 space-y-4">
         {/* Brand */}
-        <div className="flex items-center justify-between gap-2 px-1.5 pt-1">
+        <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <BrandMark size={28} />
+            <BrandMark size={26} />
             {(!sidebarCollapsed || isMobile) && (
               <div className="min-w-0">
-                <div className="text-sm font-bold tracking-tight text-[#F0F6FC] truncate">
-                  SENTINEL AI
+                <div className="text-sm font-semibold tracking-tight text-[#F0F6FC] whitespace-nowrap">
+                  Sentinel AI
                 </div>
-                <div className="text-[10px] font-semibold text-[#2DD4BF] truncate">
-                  Autonomous Resilience Engine
-                </div>
-                <div className="text-[10px] text-[#94A3B8] truncate">
-                  Don&apos;t just detect failures. Heal them.
+                <div className="text-[11px] text-[#94A3B8] whitespace-nowrap">
+                  Autonomous Resilience
                 </div>
               </div>
             )}
@@ -267,7 +318,7 @@ export default function App() {
               type="button"
               aria-label="Close navigation menu"
               onClick={() => setMobileMenuOpen(false)}
-              className="rounded-lg p-1 text-[#94A3B8] hover:bg-[#141D2B] hover:text-[#F0F6FC]"
+              className="rounded p-1 text-[#94A3B8] hover:bg-[#141D2B] hover:text-[#F0F6FC]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -276,7 +327,7 @@ export default function App() {
               type="button"
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               onClick={() => setSidebarCollapsed((c) => !c)}
-              className="rounded-lg p-1 text-[#94A3B8] hover:bg-[#141D2B] hover:text-[#F0F6FC]"
+              className="rounded p-1 text-[#94A3B8] hover:bg-[#141D2B] hover:text-[#F0F6FC]"
             >
               {sidebarCollapsed ? (
                 <ChevronRight className="h-4 w-4" />
@@ -288,11 +339,11 @@ export default function App() {
         </div>
 
         {/* Nav Groups */}
-        <nav aria-label="Mission Control Navigation" className="space-y-4">
+        <nav aria-label="Mission Control Navigation" className="space-y-3.5">
           {NAV_GROUPS.map((group) => (
-            <div key={group.heading} className="space-y-1">
+            <div key={group.heading} className="space-y-0.5">
               {(!sidebarCollapsed || isMobile) && (
-                <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                <div className="px-2 pb-0.5 text-[11px] font-medium text-[#64748B]">
                   {group.heading}
                 </div>
               )}
@@ -309,7 +360,7 @@ export default function App() {
                       setWorkspace(item.id);
                       if (isMobile) setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors ${
+                    className={`w-full flex items-center gap-2.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       active
                         ? 'bg-[#2DD4BF]/12 text-[#2DD4BF] border border-[#2DD4BF]/30'
                         : 'text-[#94A3B8] border border-transparent hover:bg-[#141D2B] hover:text-[#F0F6FC]'
@@ -328,7 +379,7 @@ export default function App() {
       </div>
 
       {/* Footer Status */}
-      <div className="border-t border-[#273444] p-3 space-y-2 text-[11px]">
+      <div className="border-t border-[#222E3D] p-3 space-y-1.5 text-[11px]">
         <div className="flex items-center gap-2 text-[#94A3B8]">
           <span
             className={`h-2 w-2 rounded-full shrink-0 ${
@@ -358,7 +409,7 @@ export default function App() {
       {/* Desktop Sidebar */}
       <aside
         className={`hidden md:block shrink-0 transition-all duration-200 ${
-          sidebarCollapsed ? 'w-16' : 'w-60'
+          sidebarCollapsed ? 'w-16' : 'w-64'
         }`}
       >
         <div className="sticky top-0 h-screen">{renderSidebarContent(false)}</div>
@@ -406,26 +457,43 @@ export default function App() {
                 </span>
               )}
               <span
-                className={`rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                className={`rounded border px-2 py-1 font-mono text-[11px] font-medium ${
                   emergencyStopped
                     ? 'border-[#F07178]/50 bg-[#F07178]/15 text-[#F07178]'
                     : recoveryMode === 'AUTONOMOUS'
                       ? 'border-[#46C98A]/40 bg-[#46C98A]/10 text-[#46C98A]'
                       : recoveryMode === 'COPILOT'
                         ? 'border-[#2DD4BF]/40 bg-[#2DD4BF]/10 text-[#2DD4BF]'
-                        : 'border-[#273444] bg-[#101722] text-[#94A3B8]'
+                        : 'border-[#222E3D] bg-[#0F1622] text-[#94A3B8]'
                 }`}
               >
-                LIVE LAB: {emergencyStopped ? 'EMERGENCY STOP' : recoveryMode}
+                Mode: {emergencyStopped ? 'EMERGENCY STOP' : recoveryMode.toLowerCase()}
               </span>
 
               <button
                 type="button"
+                onClick={handleTopBarEmergencyStop}
+                title={
+                  operatorToken.trim()
+                    ? 'Toggle Live Lab Emergency Stop'
+                    : 'Open Live Operations to enter Operator Token for Emergency Stop'
+                }
+                className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 font-medium transition-colors ${
+                  emergencyStopped
+                    ? 'border-[#F07178] bg-[#F07178] text-[#0B1018]'
+                    : 'border-[#F07178]/40 bg-[#F07178]/10 text-[#F07178] hover:bg-[#F07178]/20'
+                }`}
+              >
+                {emergencyStopped ? 'Reset Emergency Stop' : 'Emergency Stop'}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setTheaterMode((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-medium transition-colors ${
                   theaterMode
                     ? 'border-[#2DD4BF] bg-[#2DD4BF] text-[#0B1018]'
-                    : 'border-[#273444] bg-[#101722] text-[#F0F6FC] hover:border-[#2DD4BF]/50'
+                    : 'border-[#222E3D] bg-[#0F1622] text-[#F0F6FC] hover:border-[#2DD4BF]/50'
                 }`}
               >
                 <Columns2 className="h-3.5 w-3.5" />
@@ -501,6 +569,7 @@ export default function App() {
               {workspace === 'overview' && (
                 <OverviewWorkspace
                   liveLab={liveLab}
+                  telemetrySamples={telemetrySamples}
                   analytics={snapshot?.analytics}
                   geminiConfigured={geminiConfigured}
                   geminiModel={geminiModel}

@@ -58,4 +58,17 @@ test('App shell preserves standalone customer route, Theater mode, and synthetic
   assert.match(appSrc, /view.*===.*'customer'/);
   assert.match(appSrc, /Demonstration Theater/);
   assert.match(appSrc, /Simulation Sandbox — Synthetic Telemetry/i);
+  assert.match(appSrc, /Emergency Stop/);
+});
+
+test('OverviewWorkspace and LiveTelemetryCharts enforce honest telemetry and 4 charts', () => {
+  const overviewSrc = fs.readFileSync(path.join(SRC_DIR, 'components/OverviewWorkspace.tsx'), 'utf8');
+  const chartsSrc = fs.readFileSync(path.join(SRC_DIR, 'components/LiveTelemetryCharts.tsx'), 'utf8');
+  assert.match(overviewSrc, /Operational Overview/);
+  assert.match(overviewSrc, /Monitored services/);
+  assert.match(chartsSrc, /Per-process CPU utilization/);
+  assert.match(chartsSrc, /Memory consumption/);
+  assert.match(chartsSrc, /HTTP probe latency/);
+  assert.match(chartsSrc, /Health-probe success rate/);
+  assert.match(chartsSrc, /Live Infrastructure Lab inactive/);
 });

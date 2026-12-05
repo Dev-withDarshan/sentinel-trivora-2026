@@ -33,14 +33,14 @@ export const LiveTopologyInteractive: React.FC<Props> = ({
   const payFailed = paySvc && paySvc.operational_state === 'unavailable';
 
   return (
-    <div className="rounded-lg border border-[#273444] bg-[#101722] p-4 space-y-3">
+    <div className="rounded border border-[#222E3D] bg-[#0F1622] p-3.5 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-xs font-semibold tracking-wider text-[#94A3B8] uppercase">
-            Live Infrastructure Topology &amp; Dependency Impact
+          <h2 className="text-xs font-medium text-[#E2E8F0]">
+            Live infrastructure topology
           </h2>
-          <p className="text-[11px] text-[#94A3B8]">
-            Click a service node to inspect process tree, HTTP readiness, and resource telemetry.
+          <p className="text-[11px] text-[#64748B]">
+            Select a service node to inspect process state, readiness, and resource telemetry.
           </p>
         </div>
         {activeIncident && (
