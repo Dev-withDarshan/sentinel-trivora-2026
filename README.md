@@ -96,7 +96,7 @@ Methodology is frozen in [docs/BENCHMARK_METHODOLOGY.md](docs/BENCHMARK_METHODOL
 
 | Metric / Experiment | Verified Result | Source Artifact |
 | :--- | :--- | :--- |
-| Backend Automated Tests | **44 passed, 0 failed** | `backend/tests/` |
+| Backend Automated Tests | **49 passed, 0 failed** | `backend/tests/` |
 | Frontend Regression Tests | **5 passed, 0 failed** | `frontend/tests/ui-regression.test.ts` |
 | Deterministic Recovery (`n=3`) | **3/3 verified**, **6.00 s** mean (`5998.69 ms`) | `docs/evidence/phase_09_benchmark_summary.json` |
 | Gemini Autonomous Recovery (`n=3`) | **3/3 verified**, **9.48 s** mean (`9482.55 ms`) | `docs/evidence/phase_09_benchmark_summary.json` |
@@ -121,8 +121,8 @@ Methodology is frozen in [docs/BENCHMARK_METHODOLOGY.md](docs/BENCHMARK_METHODOL
 
 ## Google Cloud & Adaption Labs Hybrid Cloud Status
 - **Google Cloud Run:** Prepared and locally container-verified, but live deployment is **blocked** because the owner's Google Cloud billing account is inactive (`billingEnabled: False`). No cloud resources were created.
-- **Adaption Labs Hosted Inference Stack (`feature/adaption-cloud`):** An isolated secondary AI component (`Sentinel Investigator`, `stack/sentinel-investigator`, base `deepseek-v4-flash`) is genuinely hosted on Adaption Labs (`tools=[]`, `agentic_memory=False`, `self_improvement=False`) and verified with a Live Lab investigation (`LIVE-INC-4AD346`, `9323.91 ms`, `0.000227` credits) and matched 15-case evaluation (`11/15` after schema/token tuning; earlier `2/15` attempts preserved). **Gemini remains the default provider**; Adaption is strictly **advisory-only** (blocked from Autonomous & Copilot recovery execution).
-- **Important Scope Note:** The React UI and FastAPI control plane are **not** deployed remotely on Adaption Labs; Section `5.2` compliance remains subject to organizer confirmation. See [docs/ADAPTION_DEPLOYMENT.md](docs/ADAPTION_DEPLOYMENT.md).
+- **Adaption Labs Hosted Inference Stack:** An isolated secondary AI component (`Sentinel Investigator`, `stack/sentinel-investigator`, base `deepseek-v4-flash`) is genuinely hosted on Adaption Labs (`tools=[]`, `agentic_memory=False`, `self_improvement=False`) and verified with a Live Lab investigation (`LIVE-INC-4AD346`, `9323.91 ms`, `0.000227` credits) and matched 15-case evaluation (all 3 attempts preserved: `2/15`, `2/15`, and `11/15` after prompt/token tuning on the same 15-case dataset — repeated-dataset tuning limitation). Cumulative Adaption free-credit consumption: `0.008856` credits. **Gemini remains the default provider**; Adaption is strictly **advisory-only** (blocked from Autonomous & Copilot recovery execution).
+- **Important Scope Note:** The React UI and FastAPI control plane are **not** deployed remotely on Adaption Labs; Section `5.2` compliance remains subject to organizer confirmation. Python dependency integrity (`pip check`) passed, while automated Python CVE scanning (`pip-audit`/`safety`) was **not executed** because those tools are not installed. See [docs/ADAPTION_DEPLOYMENT.md](docs/ADAPTION_DEPLOYMENT.md).
 
 ---
 
