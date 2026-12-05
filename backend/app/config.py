@@ -14,6 +14,9 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    ai_provider: str = "gemini"  # "gemini" | "adaption"
+    adaption_api_key: str = ""
+    adaption_model: str = "stack/sentinel-investigator"
     sentinel_env: str = "local"  # "local" | "cloud"
     sentinel_cors_origins: str = ""
     sentinel_mode: str = "autonomous"  # Simulation Sandbox mode: "autonomous" | "assisted"

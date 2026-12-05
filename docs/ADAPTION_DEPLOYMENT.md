@@ -24,6 +24,17 @@
 
 ---
 
+## 2B. Phase 13C Integration & Validation Results
+- **Provider Implementation (`backend/app/live_investigator.py`):** Added `AdaptionInvestigationProvider` (`provider_name="adaption_cloud"`) with `GeminiInvestigationOutput.model_json_schema()` in instructions, `max_output_tokens=4096` (to accommodate `deepseek-v4-flash` internal reasoning tokens), `tools=[]`, `agentic_memory=False`, `self_improvement=False`, `store=False`, and `max_retries=0`. Gemini remains the default (`AI_PROVIDER=gemini`).
+- **Advisory-Only Guard (`backend/app/live_recovery.py`):** `LiveSafetyPolicyEngine.evaluate()` blocks autonomous execution for `provider="adaption_cloud"`.
+- **15-Case Matched Evaluation Progression (Failed Attempts Preserved):**
+  - *Attempt 1 (`phase_13_adaption_eval_attempt1.json`, `max_output_tokens=1400`):* `2/15` (`13.3%`), `0.002524` credits (truncated by internal reasoning tokens).
+  - *Attempt 2 (`phase_13_adaption_eval_attempt2.json`, `max_output_tokens=4096`, no JSON schema):* `2/15` (`13.3%`), `0.002953` credits (schema field mismatches).
+  - *Attempt 3 (`phase_13_adaption_eval.json`, `max_output_tokens=4096` + `model_json_schema()`):* **`11/15` (`73.3%`)** — Dev `3/4`, Held-out `8/11`, `13/15` schema-valid API responses, `2/15` validator-rejected safe fallbacks (`02_downstream_connection_timeout`, `05_app_error_with_healthy_readiness`), `0.003061` credits.
+- **Integrated Live Lab Investigation (`phase_13_adaption_live_investigation.json`):** `LIVE-INC-4AD346` (`provider: adaption_cloud`, `validation_passed: True`, `supporting_evidence_ids: ['ev-probe-demo-payment-worker-828f0e']`, `latency_ms: 9323.91`, `cost: 0.000227` credits, `autonomous_blocked: True`).
+
+---
+
 ## 3. Security, Privacy & Cost Controls
 - **Authentication:** Requires `ADAPTION_API_KEY` in the gitignored root `.env` file (never committed to Git or logged).
 - **Privacy:** Only sanitized synthetic/redacted `EvidenceSnapshot` records are sent; `tools=[]`, `agentic_memory=False`, `self_improvement=False`, and `store=False` are enforced on every request.

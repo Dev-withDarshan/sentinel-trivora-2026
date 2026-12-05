@@ -27,6 +27,11 @@ except Exception:  # pragma: no cover
     genai = None
     genai_types = None
 
+try:
+    from adaption import AsyncAdaption
+except Exception:  # pragma: no cover
+    AsyncAdaption = None
+
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -135,6 +140,8 @@ def build_grounded_prompt(
 
 
 class LiveGeminiProvider:
+    provider_name = "gemini"
+
     def __init__(self, api_key: str | None = None, model_id: str | None = None) -> None:
         self.api_key = (api_key if api_key is not None else settings.gemini_api_key).strip()
         self.model_id = (model_id or settings.gemini_model).strip()
@@ -183,6 +190,58 @@ class LiveGeminiProvider:
                 return r.text
             raw_text = await asyncio.to_thread(_call)
 
+        parsed = GeminiInvestigationOutput.model_validate_json(raw_text)
+        return parsed, self.model_id
+
+
+class AdaptionInvestigationProvider:
+    """Isolated secondary AI provider targeting an Adaption Labs hosted stack (advisory-only)."""
+
+    provider_name = "adaption_cloud"
+
+    def __init__(self, api_key: str | None = None, model_id: str | None = None) -> None:
+        self.api_key = (api_key if api_key is not None else settings.adaption_api_key).strip()
+        self.model_id = (model_id or settings.adaption_model).strip()
+        self.last_usage: dict[str, Any] = {}
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self.api_key and AsyncAdaption is not None)
+
+    async def generate_structured(self, prompt: str) -> tuple[GeminiInvestigationOutput, str]:
+        if not self.is_configured or AsyncAdaption is None:
+            raise RuntimeError("Adaption API key or SDK is not configured.")
+
+        schema_json = json.dumps(GeminiInvestigationOutput.model_json_schema())
+        instructions = (
+            "You are Sentinel AI, an evidence-grounded SRE investigator. "
+            "Output ONLY a single valid JSON object (no markdown fences) conforming strictly to this JSON Schema:\n"
+            f"{schema_json}\n"
+            "Keep each string concise (<20 words) and arrays <= 3 items."
+        )
+        async with AsyncAdaption(api_key=self.api_key, max_retries=0) as client:
+            resp = await client.responses.create(
+                model=self.model_id,
+                instructions=instructions,
+                input=prompt,
+                tools=[],
+                agentic_memory=False,
+                self_improvement=False,
+                store=False,
+                max_output_tokens=4096,
+                temperature=0.0,
+                timeout=35.0,
+            )
+
+        usage = getattr(resp, "usage", None)
+        self.last_usage = (
+            usage.model_dump()
+            if hasattr(usage, "model_dump")
+            else (usage if isinstance(usage, dict) else (vars(usage) if usage else {}))
+        )
+        raw_text = (getattr(resp, "output_text", "") or "").strip()
+        if raw_text.startswith("```"):
+            raw_text = raw_text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
         parsed = GeminiInvestigationOutput.model_validate_json(raw_text)
         return parsed, self.model_id
 
@@ -374,7 +433,12 @@ class LiveInvestigationService:
         timeout_seconds: float = 15.0,
     ) -> None:
         self.memory = memory_store
-        self.provider = provider or LiveGeminiProvider()
+        if provider is not None:
+            self.provider = provider
+        elif settings.ai_provider.strip().lower() == "adaption" and settings.adaption_api_key.strip():
+            self.provider = AdaptionInvestigationProvider()
+        else:
+            self.provider = LiveGeminiProvider()
         self.baseline = DeterministicLiveBaseline()
         self.timeout_seconds = timeout_seconds
 
@@ -415,10 +479,15 @@ class LiveInvestigationService:
                     passed, errors = validate_investigation_output(output, snapshot)
 
                 if passed:
+                    provider_label = getattr(self.provider, "provider_name", "gemini")
                     status = (
                         "evidence_insufficient"
                         if output.uncertainty_level == UncertaintyLevel.INSUFFICIENT_EVIDENCE
-                        else "gemini_validated"
+                        else (
+                            "adaption_advisory_validated"
+                            if provider_label == "adaption_cloud"
+                            else "gemini_validated"
+                        )
                     )
                     return LiveInvestigationResult(
                         investigation_id=inv_id,
@@ -426,7 +495,7 @@ class LiveInvestigationService:
                         snapshot_id=snapshot.snapshot_id,
                         snapshot_digest=snap_digest,
                         recommendation_version=recommendation_version,
-                        provider="gemini",
+                        provider=provider_label,
                         model_id=model_id,
                         status=status,
                         created_at=created_at,

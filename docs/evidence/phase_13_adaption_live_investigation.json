@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0.0",
+  "executed_at": "2026-12-05T17:59:16.472076+00:00",
+  "incident_id": "LIVE-INC-4AD346",
+  "provider": "adaption_cloud",
+  "model_id": "stack/sentinel-investigator",
+  "status": "adaption_advisory_validated",
+  "validation_passed": true,
+  "proposed_recovery_action": "restart_demo_payment_worker",
+  "supporting_evidence_ids": [
+    "ev-probe-demo-payment-worker-828f0e"
+  ],
+  "latency_ms": 9323.91,
+  "usage": {
+    "input_tokens": 2012,
+    "output_tokens": 1031,
+    "total_tokens": 3043,
+    "input_tokens_details": {
+      "audio_tokens": null,
+      "cached_tokens": 0,
+      "cached_tokens_details": null,
+      "image_tokens": null,
+      "text_tokens": null,
+      "video_tokens": null,
+      "cache_write_tokens": 1792,
+      "input_tokens_per_turn": [],
+      "cached_tokens_per_turn": []
+    },
+    "output_tokens_details": {
+      "audio_tokens": null,
+      "reasoning_tokens": 544,
+      "text_tokens": null,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [],
+      "tool_output_tokens_per_turn": []
+    },
+    "cost": 0.0002268662
+  },
+  "autonomous_policy_decision": {
+    "status": "deny",
+    "explanation": "Blocked by safety policy: GEMINI_PROVIDER_VALIDATED",
+    "autonomous_blocked": true
+  }
+}

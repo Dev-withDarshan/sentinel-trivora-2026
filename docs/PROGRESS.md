@@ -131,4 +131,13 @@
 - **Repository & Secret Hygiene Audit:** Confirmed `.env` is untracked (`ENV_TRACKED=0`), zero real credentials in tracked files or Git history, and `.gitignore`/`.dockerignore` exclude `.venv`, `node_modules`, `dist`, `*.db*`, and logs.
 - **Submission Documentation:** Updated `README.md` and `docs/ARCHITECTURE.md` (7 Mermaid diagrams separating implemented vs. prepared cloud architecture); authored `docs/DEMO_GUIDE.md`, `docs/TECHNICAL_REPORT.md`, and `docs/SUBMISSION_CHECKLIST.md` (with AI tool disclosure).
 - **Local Release Tag:** `v0.9.0-submission-ready-local` (local only; Cloud Run deployment remains blocked by inactive billing).
+
+---
+
+## Phase 13B & 13C — Adaption Labs Hosted Stack Integration (`feature/adaption-cloud`)
+
+- **Hosted Stack:** `Sentinel Investigator` (`89cb46a5-6a96-428b-bae0-3ab4a297d47c`, `model_id: stack/sentinel-investigator`, base `deepseek-v4-flash`, `status: active`, `tools=[]`, `agentic_memory=False`, `self_improvement=False`).
+- **Isolated Provider & Advisory Guard:** Implemented `AdaptionInvestigationProvider` (`backend/app/live_investigator.py`, Gemini preserved as default) and enforced advisory-only autonomous blocking in `LiveSafetyPolicyEngine`.
+- **15-Case Matched Eval (`phase_13_adaption_eval.json`):** `11/15` (`73.3%`; Dev `3/4`, Held-out `8/11`, `13/15` schema-valid, `0.003061` credits); failed Attempts 1 & 2 (`2/15`) preserved.
+- **Integrated Live Lab Investigation (`phase_13_adaption_live_investigation.json`):** `LIVE-INC-4AD346` validated (`9323.91 ms`, `0.000227` credits, autonomous execution blocked).
   - `npm run build` (`frontend/`): **0 TypeScript errors**, built in 1.19s (`dist/assets/index-DK9qjncI.css 42.06 kB` / gzip `8.29 kB`, `dist/assets/index-BTcxP4wo.js 335.53 kB` / gzip `94.78 kB`; compared to pre-Phase 08 CSS `45.15 kB` / gzip `7.78 kB`, JS `311.07 kB` / gzip `89.58 kB`).

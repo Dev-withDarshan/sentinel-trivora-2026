@@ -227,7 +227,7 @@ export interface LiveLabVerification {
 export interface LiveInvestigationResult {
   investigation_id: string;
   incident_id: string;
-  provider: 'gemini' | 'deterministic_baseline' | 'unavailable';
+  provider: 'gemini' | 'adaption_cloud' | 'deterministic_baseline' | 'unavailable';
   model_id: string;
   status: string;
   created_at: string;

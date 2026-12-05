@@ -213,12 +213,17 @@ class LiveSafetyPolicyEngine:
             target == "demo-payment-worker" and target in ALLOWED_SERVICES,
             f"Target='{target}' (only demo-payment-worker permitted)",
         )
-        # 7. Validated Gemini investigation required for autonomous execution (never fallback!)
+        # 7. Validated Gemini investigation required for autonomous execution (never fallback or advisory Adaption!)
         if not is_manual_override:
+            is_adaption = investigation.provider == "adaption_cloud"
             add(
                 "GEMINI_PROVIDER_VALIDATED",
                 investigation.provider == "gemini" and investigation.validation_passed,
-                f"Provider={investigation.provider}, validation_passed={investigation.validation_passed}",
+                (
+                    "Adaption cloud provider is advisory-only; autonomous execution blocked"
+                    if is_adaption
+                    else f"Provider={investigation.provider}, validation_passed={investigation.validation_passed}"
+                ),
             )
         else:
             add(

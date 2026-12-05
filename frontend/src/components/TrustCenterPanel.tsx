@@ -26,6 +26,10 @@ interface TrustCenterData {
   ai_provider: {
     configured: boolean;
     model_id: string;
+    active_live_provider?: string;
+    adaption_configured?: boolean;
+    adaption_model?: string;
+    adaption_advisory_only?: boolean;
     autonomous_fallback_policy: string;
   };
   audit_integrity: {
@@ -149,6 +153,11 @@ export const TrustCenterPanel: React.FC = () => {
           <div className="mt-1.5 font-mono font-semibold text-[#F0F6FC]">
             {data.ai_provider.configured ? data.ai_provider.model_id : 'Fallback only'}
           </div>
+          {data.ai_provider.adaption_configured && (
+            <div className="mt-1 font-mono text-[10px] text-[#2DD4BF]">
+              Cloud Stack: {data.ai_provider.adaption_model} (Advisory-Only)
+            </div>
+          )}
           <div className="mt-1 text-[11px] text-[#94A3B8]">
             Proposes allowlisted actions only; cannot execute shell commands or mutate infrastructure.
           </div>

@@ -208,8 +208,12 @@ async def health():
         "status": "ok",
         "service": "sentinel-ai",
         "ai_mode": "live-gemini" if orchestrator.investigator.is_live_gemini else "local-fallback",
+        "ai_provider": settings.ai_provider,
         "gemini_configured": bool(settings.gemini_api_key.strip()),
         "gemini_model": settings.gemini_model,
+        "adaption_configured": bool(settings.adaption_api_key.strip()),
+        "adaption_model": settings.adaption_model,
+        "adaption_advisory_only": True,
         "operation_mode": orchestrator.operation_mode,
         "operator_auth_configured": bool(settings.sentinel_operator_token.strip()),
     }
@@ -534,6 +538,10 @@ async def get_trust_center():
         "ai_provider": {
             "configured": bool(settings.gemini_api_key.strip()),
             "model_id": settings.gemini_model,
+            "active_live_provider": settings.ai_provider,
+            "adaption_configured": bool(settings.adaption_api_key.strip()),
+            "adaption_model": settings.adaption_model,
+            "adaption_advisory_only": True,
             "autonomous_fallback_policy": "deny_autonomous_execution_require_human_review",
         },
         "audit_integrity": orchestrator.memory.verify_audit_chain(),
