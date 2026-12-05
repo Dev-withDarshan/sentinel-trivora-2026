@@ -53,7 +53,7 @@ Grant the Cloud Run runtime service account `roles/secretmanager.secretAccessor`
 ---
 
 ## 4. Build & Deployment Commands
-Use the confirmation-gated PowerShell script [deploy-gcp.ps1](file:///c:/Users/gnavy/Documents/TRIVORA/sentinel-ai/deploy-gcp.ps1):
+Use the confirmation-gated PowerShell script [deploy-gcp.ps1](../deploy-gcp.ps1):
 ```powershell
 .\deploy-gcp.ps1 -ProjectId "YOUR_PROJECT_ID" -Region "us-central1"
 ```

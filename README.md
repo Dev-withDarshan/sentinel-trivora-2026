@@ -122,7 +122,7 @@ Methodology is frozen in [docs/BENCHMARK_METHODOLOGY.md](docs/BENCHMARK_METHODOL
 ## Google Cloud Deployment Status
 - **Status:** **Prepared & Container-Verified Locally — Deployment Blocked by Inactive Billing.**
 - The multi-stage Linux Docker image (`sentinel-ai:phase10a-test`) passed all 13 local container checks including genuine Gemini-assisted autonomous recovery (`16.82 s`).
-- Live Google Cloud Run deployment (`deploy-gcp.ps1`, `cloudbuild.yaml`, [docs/CLOUD_DEPLOYMENT.md](docs/CLOUD_DEPLOYMENT.md)) is **blocked** because the owner's Google Cloud billing account (`018CA4-FE293F-C0969A`) is currently inactive (`OPEN: False`, `billingEnabled: False` on all 6 projects). No cloud resources were created.
+- Live Google Cloud Run deployment (`deploy-gcp.ps1`, `cloudbuild.yaml`, [docs/CLOUD_DEPLOYMENT.md](docs/CLOUD_DEPLOYMENT.md)) is **blocked** because the owner's Google Cloud billing account is currently inactive (`billingEnabled: False`). No cloud resources were created.
 
 ---
 

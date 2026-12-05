@@ -15,7 +15,7 @@
 - [ ] **Automated Browser Screenshots:** Blocked by missing Chrome `DevToolsActivePort` on host; UI was manually inspected by the project owner.
 
 ## 3. Mandatory Cloud Deployment Blocker
-- [ ] **Live Google Cloud Run Deployment (Phase 10B):** **Blocked** because the owner's Google Cloud billing account (`018CA4-FE293F-C0969A`) is inactive (`OPEN: False`, `billingEnabled: False` on all 6 projects). Container, Secret Manager config, IAM design, and `deploy-gcp.ps1` are ready once billing is reactivated.
+- [ ] **Live Google Cloud Run Deployment (Phase 10B):** **Blocked** because the owner's Google Cloud billing account is inactive (`billingEnabled: False`). Container, Secret Manager config, IAM design, and `deploy-gcp.ps1` are ready once billing is reactivated.
 
 ## 4. Submission Deliverables Status
 - **GitHub Repository Publication:** Local Git repository ready (`v0.9.0-submission-ready-local`); not yet pushed to GitHub (pending owner push).
