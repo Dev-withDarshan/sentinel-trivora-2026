@@ -1,0 +1,204 @@
+export type ServiceStatus = 'healthy' | 'degraded' | 'critical' | 'recovering';
+
+export type IncidentStatus =
+  | 'detected'
+  | 'investigating'
+  | 'awaiting_approval'
+  | 'executing'
+  | 'verifying'
+  | 'resolved'
+  | 'rolled_back'
+  | 'escalated';
+
+export interface ServiceMetricPoint {
+  timestamp: string;
+  cpu_pct: number;
+  memory_pct: number;
+  latency_ms: number;
+  error_rate_pct: number;
+  rps: number;
+}
+
+export interface ServiceNode {
+  id: string;
+  name: string;
+  tier: string;
+  status: ServiceStatus;
+  cpu_pct: number;
+  memory_pct: number;
+  latency_ms: number;
+  error_rate_pct: number;
+  rps: number;
+  replicas: number;
+  version: string;
+  previous_version: string;
+  health_check_ok: boolean;
+  circuit_breaker_open: boolean;
+  active_fault: string | null;
+  dependencies: string[];
+  uptime_pct: number;
+  history: ServiceMetricPoint[];
+}
+
+export interface LogEntry {
+  id: string;
+  timestamp: string;
+  service_id: string;
+  level: 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL';
+  message: string;
+  trace_id: string;
+}
+
+export interface PredictiveWarning {
+  id: string;
+  service_id: string;
+  metric: string;
+  current_value: number;
+  slope_per_min: number;
+  projected_breach_minutes: number;
+  message: string;
+  timestamp: string;
+}
+
+export interface RecoveryAction {
+  action_type: string;
+  target_service: string;
+  title: string;
+  description: string;
+  risk_level: 'low' | 'medium' | 'high';
+  expected_impact: string;
+  rollback_plan: string;
+  confidence: number;
+}
+
+export interface PolicyDecision {
+  allowed_auto: boolean;
+  requires_approval: boolean;
+  blocked: boolean;
+  reason: string;
+  policy_rule: string;
+}
+
+export interface DiagnosisResult {
+  root_cause: string;
+  confidence: number;
+  severity: string;
+  evidence: string[];
+  blast_radius: string[];
+  recommended_actions: RecoveryAction[];
+  reasoning_summary: string;
+  model_used: string;
+  similar_past_incidents: Array<{
+    id: string;
+    service_id: string;
+    title: string;
+    root_cause: string;
+    action_taken: string;
+    outcome: string;
+    mttr_seconds: number;
+  }>;
+}
+
+export interface TimelineEvent {
+  timestamp: string;
+  phase: string;
+  actor: string;
+  message: string;
+}
+
+export interface VerificationResult {
+  passed: boolean;
+  checks_completed: number;
+  checks_required: number;
+  pre_latency_ms: number;
+  post_latency_ms: number;
+  pre_error_rate_pct: number;
+  post_error_rate_pct: number;
+  pre_cpu_pct: number;
+  post_cpu_pct: number;
+  summary: string;
+}
+
+export interface Incident {
+  id: string;
+  title: string;
+  service_id: string;
+  status: IncidentStatus;
+  severity: string;
+  anomaly_signals: string[];
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  diagnosis: DiagnosisResult | null;
+  selected_action: RecoveryAction | null;
+  policy_decision: PolicyDecision | null;
+  verification: VerificationResult | null;
+  attempts: number;
+  timeline: TimelineEvent[];
+}
+
+export interface AuditEntry {
+  id: string;
+  timestamp: string;
+  incident_id: string | null;
+  actor: string;
+  action: string;
+  target: string;
+  outcome: string;
+  details: string;
+}
+
+export interface AnalyticsSummary {
+  total_incidents: number;
+  resolved_incidents: number;
+  auto_healed_count: number;
+  human_approved_count: number;
+  mttr_seconds: number;
+  estimated_downtime_prevented_min: number;
+  estimated_sla_saved_usd: number;
+  recovery_success_rate_pct: number;
+  ai_mode: string;
+  operation_mode: 'autonomous' | 'assisted';
+}
+
+export interface ClusterSnapshot {
+  services: ServiceNode[];
+  logs: LogEntry[];
+  incidents: Incident[];
+  predictive_warnings: PredictiveWarning[];
+  analytics: AnalyticsSummary;
+  audit_logs: AuditEntry[];
+  memory: Array<{
+    id: string;
+    service_id: string;
+    title: string;
+    severity: string;
+    root_cause: string;
+    action_taken: string;
+    outcome: string;
+    mttr_seconds: number;
+    created_at: string;
+  }>;
+}
+
+export interface EvalRunResult {
+  total: number;
+  passed: number;
+  pass_rate_pct: number;
+  model_mode: string;
+  results: Array<{
+    scenario_name: string;
+    service_id: string;
+    expected_action: string;
+    actual_action: string | null;
+    expected_requires_approval: boolean;
+    actual_requires_approval: boolean | null;
+    root_cause_matched: boolean;
+    action_matched: boolean;
+    policy_matched: boolean;
+    evidence_count: number;
+    latency_ms: number;
+    passed: boolean;
+    actual_root_cause: string;
+  }>;
+}

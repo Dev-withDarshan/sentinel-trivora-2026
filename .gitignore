@@ -1,0 +1,35 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+*service-account*.json
+*service_account*.json
+credentials*.json
+*.pem
+*.key
+
+# Python & virtual environments
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Node & frontend build artifacts
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Local databases & journal files
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+
+# Logs
+*.log
+logs/

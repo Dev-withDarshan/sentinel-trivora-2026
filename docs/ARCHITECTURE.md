@@ -1,0 +1,39 @@
+# Sentinel AI — Architecture & AI Design
+
+## 1. Closed-Loop Self-Healing Architecture
+
+```
+ClusterSimulator (6 Services, Logs, Dependency Propagation)
+        │
+        ▼ (1.5s Telemetry Tick + WebSocket Broadcast)
+AnomalyDetector (Z-Score + Thresholds + Predictive Slope)
+        │
+        ▼ (Correlated Root Anomaly)
+GeminiInvestigator (Log Sanitization + Memory Lookup + Gemini Structured JSON / Fallback)
+        │
+        ▼ (DiagnosisResult + Ranked RecoveryActions)
+SafetyPolicyEngine (Independent Guardrails: Risk Tier, Cooldown, Max Retries)
+        ├── LOW RISK (Autonomous) ──► Execute Recovery Action
+        └── HIGH RISK / Assisted  ──► Human Approval Gate (UI) ──► Execute / Reject
+                                              │
+                                              ▼
+                                 Post-Recovery Verifier (SLA Check)
+                                              │
+                                              ▼
+                                 IncidentMemoryStore (SQLite) + Audit Log
+```
+
+## 2. Generative AI Integration & Safeguards
+
+- **Model**: `gemini-2.5-flash` via `google-genai` SDK using `response_schema` for strict Pydantic-validated JSON output.
+- **Prompt-Injection Defense**: Operational logs are untrusted data; `GeminiInvestigator.sanitize_text()` strips override directives and bounds length before prompt assembly.
+- **Independent Safety Layer**: The AI never executes actions directly. Every proposed `RecoveryAction` is evaluated by `SafetyPolicyEngine` (`backend/app/safety.py`) which enforces:
+  - High-risk actions (`rollback_deployment`, `reset_db_pool`) always require human approval.
+  - Per-service cooldowns prevent remediation thrashing.
+  - Max autonomous attempts (`2`) escalate to on-call engineers if verification fails.
+- **Reproducible Evaluation**: `backend/app/evaluator.py` benchmarks 5 deterministic chaos scenarios against the investigation and policy pipeline.
+
+## 3. Google Cloud Architecture & Cost Decisions
+
+- **Single-Container Cloud Run (`Dockerfile`)**: Multi-stage build compiles the React/Vite bundle into `frontend/dist` and serves both the FastAPI REST/WebSocket API and static UI from one `uvicorn` process on port `8080`.
+- **Cost Efficiency**: Configured with `--min-instances 0`, `--max-instances 3`, `512Mi` RAM, and `1 vCPU`, keeping idle cost at `$0` while scaling automatically during demos or traffic bursts.
