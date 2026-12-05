@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0.0",
+  "executed_at": "2026-12-05T17:37:39.842462+00:00",
+  "provider": "adaption_labs",
+  "sdk_version": "0.20.0",
+  "stack_created": false,
+  "stack": {
+    "id": "89cb46a5-6a96-428b-bae0-3ab4a297d47c",
+    "object": "stack",
+    "name": "Sentinel Investigator",
+    "api_model_id": "stack/sentinel-investigator",
+    "status": "active",
+    "model": "deepseek-v4-flash",
+    "tools": [],
+    "agentic_memory": false,
+    "self_improvement": false,
+    "created_at": "2026-12-05 17:37:13.517000+00:00",
+    "updated_at": "2026-12-05 17:37:13.517000+00:00",
+    "model_id": "stack/sentinel-investigator"
+  },
+  "smoke_test": {
+    "model_invoked": "stack/sentinel-investigator",
+    "response_id": "resp_KV_PQem9CTvivVNaFwAg_A4uBaDu-3-BcVoAIY-25L_RaECA8UzX7D6BHs46hhYGPMqU3s7rWHeAbCegWNE9Y5bzY0ec9AcCcbVXl6HUovycYy-j3YJdVYfqvQEq2XrQmejlL0EbKtHH7zug9E0m2wvhdMTPUUzb_o8Dydm-NUf4tREYh4g0L9SgwRuAT2cu-wvkDykSk9KQxrLbgcNOb39wvbFPynzIootlucCGxJ6DNgWcMqUoaFsp-2bI5JeBRduAfNlwjrTEcS7I8ejtB3PCJxsPMGgfr-cViJk9EPn_PYMQboQ1xDcwRLEWlwAgHuty3aNqQoROMOpwBCB7KzZK56uE7OA8folHzPbKUd4CEZwC-JPZsHcSOsgaPLOMc--9gqVA--OIrFQMqkKTfQAVtso2htLFj0Xo4XtKn_wgbb6RsQZ50XfSi-B_-4NtN-ViTzfE5iKNzpB1lRGHfB8r3Z5GgmQNAQPZfsK-p8CqVsnf6F8xa7SaKXKVw_jvmT9N-3ttZ2Pu_sWNRKLCMHCF2Ww=",
+    "status": "incomplete",
+    "latency_ms": 5413.51,
+    "usage": {
+      "input_tokens": 485,
+      "output_tokens": 600,
+      "total_tokens": 1085,
+      "input_tokens_details": {
+        "audio_tokens": null,
+        "cached_tokens": 256,
+        "cached_tokens_details": null,
+        "image_tokens": null,
+        "text_tokens": null,
+        "video_tokens": null,
+        "cache_write_tokens": 0,
+        "input_tokens_per_turn": [],
+        "cached_tokens_per_turn": []
+      },
+      "output_tokens_details": {
+        "audio_tokens": null,
+        "reasoning_tokens": 26,
+        "text_tokens": null,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [],
+        "tool_output_tokens_per_turn": []
+      },
+      "cost": 9.0530744e-05
+    },
+    "estimated_credits_used": 0.000106,
+    "pricing_reference": {
+      "model": "deepseek-v4-flash",
+      "input_per_1m_credits": 0.045,
+      "output_per_1m_credits": 0.14
+    },
+    "output_text": "{\n  \"incident_summary\": \"Demo order API is healthy but payment worker health check fails and order creation returns 502 due to payment worker unreachable.\",\n  \"observed_symptoms\": [\n    \"demo-payment-worker /healthz returns connection error\",\n    \"POST /orders returns 502 with error_class payment_worker_unreachable\",\n    \"Order API logs payment worker unreachable at loopback :8002\"\n  ],\n  \"likely_affected_component\": \"demo-payment-worker\",\n  \"primary_root_cause_hypothesis\": \"The demo payment worker process is down or not listening on port 8002, causing the order API to fail when attempting to reach it.\",\n  \"supporting_evidence_ids\": [\n    \"ev-synth-p2\",\n    \"ev-synth-t1\",\n    \"ev-synth-l1\"\n  ],\n  \"contradictory_evidence_ids\": [\n    \"ev-synth-p1\"\n  ],\n  \"alternative_hypotheses\": [\n    \"Network misconfiguration or firewall blocking loopback port 8002\",\n    \"Payment worker is running but bound to a different interface or port\",\n    \"Payment worker is overloaded and not accepting connections\"\n  ],\n  \"uncertainty_level\": \"medium\",\n  \"uncertainty_explanation\": \"Evidence clearly shows the payment worker is unreachable and order API is failing, but the underlying cause (process crash, port misconfiguration, network issue) cannot be determined from health check and error logs alone.\",\n  \"missing_evidence\": [\n    \"demo-payment-worker process status and exit logs\",\n    \"Port binding information for demo-payment-worker\",\n    \"Network connectivity test from demo-order-api to demo-payment-worker\",\n    \"Demo-payment-worker application logs\"\n  ],\n  \"suggested_additional_observations\": [\n    \"Check if demo-payment-worker process is running\",\n    \"Verify listening port and interface for demo-payment-worker\",\n    \"Run curl or nc from demo-order-api to loopback:8002\",\n    \"Inspect demo-payment-worker logs for startup errors or crashes\"\n  ],\n  \"customer_facing_impact\": \"Users cannot create orders; POST /orders returns 502 Bad Gateway with high latency of 1504ms.\",\n  \"proposed_recovery_action\": \"restart_demo_payment_worker\",\n  \"recovery_target\": \"demo-payment-worker\",\n  \"preconditions\": [\n    \"demo-payment-worker configuration is valid\",\n    \"Port 8002 is not occupied by another process\",\n    \"demo-order-api can reach demo-payment-worker after restart\"\n  ],\n  \"potential_risks\": [\n    \"Restart may not resolve underlying configuration or network issue\",\n    \"If port 8002"
+  },
+  "validation": {
+    "json_valid": false,
+    "schema_valid": false,
+    "evidence_grounding_valid": false,
+    "errors": [
+      "JSONDecodeError: Unterminated string starting at: line 47 column 5 (char 2376)"
+    ]
+  }
+}
