@@ -58,8 +58,8 @@ def test_prompt_injection_sanitization():
 def test_reproducible_ai_evaluation_suite(tmp_path):
     db_file = str(tmp_path / "test_mem.db")
     store = IncidentMemoryStore(db_file)
-    investigator = GeminiInvestigator(store)
-    report = run_evaluation_suite(investigator)
+    investigator = GeminiInvestigator(store, use_gemini=False)
+    report = run_evaluation_suite(investigator, use_gemini=False)
     assert report["total"] == 5
     assert report["passed"] == 5
     assert report["pass_rate_pct"] == 100.0
@@ -70,7 +70,7 @@ async def test_end_to_end_autonomous_self_healing_loop(tmp_path):
     os.environ["SENTINEL_DB_PATH"] = str(tmp_path / "e2e.db")
     orch = SelfHealingOrchestrator()
     orch.memory = IncidentMemoryStore(str(tmp_path / "e2e.db"))
-    orch.investigator = GeminiInvestigator(orch.memory)
+    orch.investigator = GeminiInvestigator(orch.memory, use_gemini=False)
 
     # Inject traffic spike (low-risk scale_workers -> auto-healed)
     await orch.inject_chaos(ChaosType.TRAFFIC_SPIKE, "api-gateway")
@@ -87,7 +87,7 @@ async def test_end_to_end_autonomous_self_healing_loop(tmp_path):
 async def test_end_to_end_human_approval_gate(tmp_path):
     orch = SelfHealingOrchestrator()
     orch.memory = IncidentMemoryStore(str(tmp_path / "approval.db"))
-    orch.investigator = GeminiInvestigator(orch.memory)
+    orch.investigator = GeminiInvestigator(orch.memory, use_gemini=False)
 
     # Inject bad deployment (high-risk rollback -> requires human approval)
     await orch.inject_chaos(ChaosType.BAD_DEPLOYMENT, "checkout-service")

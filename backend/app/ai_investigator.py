@@ -52,10 +52,10 @@ class GeminiInvestigator:
     prompt-injection sanitization, incident memory retrieval, and a deterministic fallback engine.
     """
 
-    def __init__(self, memory_store: IncidentMemoryStore) -> None:
+    def __init__(self, memory_store: IncidentMemoryStore, use_gemini: bool = True) -> None:
         self.memory = memory_store
         self._client = None
-        if settings.gemini_api_key and genai is not None:
+        if use_gemini and settings.gemini_api_key and genai is not None:
             try:
                 self._client = genai.Client(api_key=settings.gemini_api_key)
             except Exception:

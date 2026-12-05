@@ -1,0 +1,389 @@
+{
+  "pre_order": {
+    "ok": true,
+    "http_status": 200
+  },
+  "trials": [
+    {
+      "trial": 1,
+      "incident_id": "LIVE-INC-4BD87F",
+      "auto_executed_before_manual_restart": false,
+      "investigation": {
+        "investigation_id": "INV-1DBAAC1D",
+        "incident_id": "LIVE-INC-4BD87F",
+        "provider": "gemini",
+        "model_id": "gemini-3.5-flash-lite",
+        "status": "gemini_validated",
+        "created_at": "2026-12-05T11:02:03.873063+00:00",
+        "latency_ms": 5728.73,
+        "incident_summary": "The demo-payment-worker service is down and failing health checks with a connection error, while demo-order-api is operating normally.",
+        "observed_symptoms": [
+          "demo-payment-worker /healthz returns connect_error with high latency",
+          "demo-payment-worker process is not running",
+          "supervisor logs show demo-payment-worker was stopped"
+        ],
+        "likely_affected_component": "demo-payment-worker",
+        "primary_root_cause_hypothesis": "The demo-payment-worker process has been stopped or crashed.",
+        "supporting_evidence_ids": [
+          "ev-probe-demo-payment-worker-117237"
+        ],
+        "contradictory_evidence_ids": [],
+        "alternative_hypotheses": [
+          "Network partition between demo-order-api and demo-payment-worker"
+        ],
+        "uncertainty_level": "low",
+        "uncertainty_explanation": "Health check probes directly confirm connection failure to the payment worker and resource measurements report the process is not running.",
+        "missing_evidence": [],
+        "suggested_additional_observations": [
+          "Check supervisor error logs for shutdown reason"
+        ],
+        "customer_facing_impact": "Payments processing is failing as the payment worker is unresponsive.",
+        "proposed_recovery_action": "restart_demo_payment_worker",
+        "recovery_target": "demo-payment-worker",
+        "preconditions": [
+          "Supervisor daemon is active",
+          "Port 8002 is free"
+        ],
+        "potential_risks": [
+          "Brief failure if dependent orders arrive while service is starting"
+        ],
+        "expected_recovery_outcome": "demo-payment-worker process restarts successfully and returns 200 on /healthz",
+        "independent_verification_requirements": [
+          "HTTP probe to demo-payment-worker /healthz returns status 200"
+        ],
+        "human_review_recommended": false,
+        "validation_passed": true,
+        "validation_errors": [],
+        "fallback_reason": null,
+        "retrieved_historical_incidents": [
+          {
+            "id": "INC-EB6FC5",
+            "service_id": "payment-worker",
+            "title": "Anomaly detected on Payment Worker (latency_zscore=3.8\u03c3)",
+            "root_cause": "Unbounded memory growth on payment-worker (heap=61.7%) triggering long GC pauses and OOM risk.",
+            "action_taken": "restart_service",
+            "outcome": "resolved",
+            "mttr_seconds": 3.05,
+            "historical_evidence": true,
+            "relevance_reason": "Recent verified live incident resolution"
+          }
+        ]
+      },
+      "verification": {
+        "verified": true,
+        "consecutive_passed": 3,
+        "consecutive_required": 3,
+        "started_at": "2026-12-05T11:02:10.934658+00:00",
+        "completed_at": "2026-12-05T11:02:13.268153+00:00",
+        "checks": [
+          {
+            "timestamp": "2026-12-05T11:02:12.006469+00:00",
+            "cycle_ok": false,
+            "payment_health_status": null,
+            "payment_latency_ms": 1013.64,
+            "order_health_status": 200,
+            "order_latency_ms": 3.39,
+            "transaction_status": 200,
+            "transaction_duration_ms": 54.55,
+            "correlation_id": "corr-cb2229d4"
+          },
+          {
+            "timestamp": "2026-12-05T11:02:12.430007+00:00",
+            "cycle_ok": true,
+            "payment_health_status": 200,
+            "payment_latency_ms": 5.74,
+            "order_health_status": 200,
+            "order_latency_ms": 3.78,
+            "transaction_status": 200,
+            "transaction_duration_ms": 6.69,
+            "correlation_id": "corr-47dcad48"
+          },
+          {
+            "timestamp": "2026-12-05T11:02:12.847926+00:00",
+            "cycle_ok": true,
+            "payment_health_status": 200,
+            "payment_latency_ms": 3.53,
+            "order_health_status": 200,
+            "order_latency_ms": 3.34,
+            "transaction_status": 200,
+            "transaction_duration_ms": 7.04,
+            "correlation_id": "corr-7f1b0ec3"
+          },
+          {
+            "timestamp": "2026-12-05T11:02:13.268129+00:00",
+            "cycle_ok": true,
+            "payment_health_status": 200,
+            "payment_latency_ms": 3.6,
+            "order_health_status": 200,
+            "order_latency_ms": 3.13,
+            "transaction_status": 200,
+            "transaction_duration_ms": 8.17,
+            "correlation_id": "corr-e79ca847"
+          }
+        ],
+        "summary": "Recovery independently verified (3/3 consecutive full-stack HTTP + transaction checks passed)."
+      },
+      "post_recovery_order": {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 7.21
+      }
+    },
+    {
+      "trial": 2,
+      "incident_id": "LIVE-INC-E785F9",
+      "auto_executed_before_manual_restart": false,
+      "investigation": {
+        "investigation_id": "INV-962D2A75",
+        "incident_id": "LIVE-INC-E785F9",
+        "provider": "gemini",
+        "model_id": "gemini-3.5-flash-lite",
+        "status": "gemini_validated",
+        "created_at": "2026-12-05T11:02:17.189108+00:00",
+        "latency_ms": 5703.84,
+        "incident_summary": "The demo-payment-worker service has been stopped or crashed, leading to connection errors on health checks, while the demo-order-api remains fully operational.",
+        "observed_symptoms": [
+          "demo-payment-worker health check failed with connect_error and high latency",
+          "Supervisor log indicates stopped owned subprocess demo-payment-worker",
+          "Resource measurement shows demo-payment-worker process is not running"
+        ],
+        "likely_affected_component": "demo-payment-worker",
+        "primary_root_cause_hypothesis": "The demo-payment-worker subprocess was stopped or crashed, preventing incoming health checks and payment processing tasks.",
+        "supporting_evidence_ids": [
+          "ev-probe-demo-payment-worker-aca737"
+        ],
+        "contradictory_evidence_ids": [],
+        "alternative_hypotheses": [
+          "Network partitioning between the monitor and the payment worker"
+        ],
+        "uncertainty_level": "low",
+        "uncertainty_explanation": "Logs explicitly confirm the supervisor stopped the subprocess and resource measurements show the process is not running.",
+        "missing_evidence": [],
+        "suggested_additional_observations": [
+          "Check supervisor error logs for the reason behind the subprocess termination."
+        ],
+        "customer_facing_impact": "Payment processing capabilities are currently degraded or unavailable due to the stopped worker process.",
+        "proposed_recovery_action": "restart_demo_payment_worker",
+        "recovery_target": "demo-payment-worker",
+        "preconditions": [
+          "Supervisor service must be running to restart the subprocess"
+        ],
+        "potential_risks": [
+          "If the process crashed due to an unhandled exception, it may crash again immediately upon restart."
+        ],
+        "expected_recovery_outcome": "The demo-payment-worker process will start successfully and pass health checks.",
+        "independent_verification_requirements": [
+          "Verify health endpoint returns status 200 for demo-payment-worker"
+        ],
+        "human_review_recommended": false,
+        "validation_passed": true,
+        "validation_errors": [],
+        "fallback_reason": null,
+        "retrieved_historical_incidents": [
+          {
+            "id": "LIVE-INC-4BD87F",
+            "service_id": "demo-payment-worker",
+            "title": "Live service failure detected on demo-payment-worker",
+            "root_cause": "The demo-payment-worker process has been stopped or crashed.",
+            "action_taken": "restart_demo_payment_worker",
+            "outcome": "resolved",
+            "mttr_seconds": 0.0,
+            "historical_evidence": true,
+            "relevance_reason": "Matched resolved incident on demo-payment-worker"
+          }
+        ]
+      },
+      "verification": {
+        "verified": true,
+        "consecutive_passed": 3,
+        "consecutive_required": 3,
+        "started_at": "2026-12-05T11:02:24.332400+00:00",
+        "completed_at": "2026-12-05T11:02:26.663367+00:00",
+        "checks": [
+          {
+            "timestamp": "2026-12-05T11:02:25.388516+00:00",
+            "cycle_ok": false,
+            "payment_health_status": null,
+            "payment_latency_ms": 1001.91,
+            "order_health_status": 200,
+            "order_latency_ms": 3.09,
+            "transaction_status": 200,
+            "transaction_duration_ms": 50.94,
+            "correlation_id": "corr-468f0618"
+          },
+          {
+            "timestamp": "2026-12-05T11:02:25.815593+00:00",
+            "cycle_ok": true,
+            "payment_health_status": 200,
+            "payment_latency_ms": 5.83,
+            "order_health_status": 200,
+            "order_latency_ms": 2.9,
+            "transaction_status": 200,
+            "transaction_duration_ms": 6.32,
+            "correlation_id": "corr-c3d5112c"
+          },
+          {
+            "timestamp": "2026-12-05T11:02:26.242874+00:00",
+            "cycle_ok": true,
+            "payment_health_status": 200,
+            "payment_latency_ms": 3.69,
+            "order_health_status": 200,
+            "order_latency_ms": 3.56,
+            "transaction_status": 200,
+            "transaction_duration_ms": 7.15,
+            "correlation_id": "corr-05dfadb3"
+          },
+          {
+            "timestamp": "2026-12-05T11:02:26.663352+00:00",
+            "cycle_ok": true,
+            "payment_health_status": 200,
+            "payment_latency_ms": 3.12,
+            "order_health_status": 200,
+            "order_latency_ms": 2.88,
+            "transaction_status": 200,
+            "transaction_duration_ms": 6.62,
+            "correlation_id": "corr-b44f7eab"
+          }
+        ],
+        "summary": "Recovery independently verified (3/3 consecutive full-stack HTTP + transaction checks passed)."
+      },
+      "post_recovery_order": {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 7.93
+      }
+    },
+    {
+      "trial": 3,
+      "incident_id": "LIVE-INC-3B6A9D",
+      "auto_executed_before_manual_restart": false,
+      "investigation": {
+        "investigation_id": "INV-2F1386EB",
+        "incident_id": "LIVE-INC-3B6A9D",
+        "provider": "gemini",
+        "model_id": "gemini-3.5-flash-lite",
+        "status": "gemini_validated",
+        "created_at": "2026-12-05T11:02:30.471222+00:00",
+        "latency_ms": 4298.94,
+        "incident_summary": "The demo-payment-worker service is down and not running, causing connection failures on its health check probe, while demo-order-api remains fully functional.",
+        "observed_symptoms": [
+          "demo-payment-worker /healthz probe returned connect_error with status None and high latency",
+          "Supervisor log indicates demo-payment-worker subprocess was stopped",
+          "Resource measurements show demo-payment-worker process is not running"
+        ],
+        "likely_affected_component": "demo-payment-worker",
+        "primary_root_cause_hypothesis": "The demo-payment-worker subprocess was stopped or crashed, preventing incoming health checks and execution of payment processing tasks.",
+        "supporting_evidence_ids": [
+          "ev-probe-demo-payment-worker-8e5ff7"
+        ],
+        "contradictory_evidence_ids": [],
+        "alternative_hypotheses": [],
+        "uncertainty_level": "low",
+        "uncertainty_explanation": "The process is explicitly marked as not running in resource measurements and supervisor logs confirm the subprocess was stopped.",
+        "missing_evidence": [],
+        "suggested_additional_observations": [],
+        "customer_facing_impact": "Payment processing tasks and background worker jobs are currently failing due to the stopped payment worker subprocess.",
+        "proposed_recovery_action": "restart_demo_payment_worker",
+        "recovery_target": "demo-payment-worker",
+        "preconditions": [
+          "Supervisor control mechanism is available to restart the worker"
+        ],
+        "potential_risks": [
+          "Worker may crash again if underlying configuration or dependency issues persist"
+        ],
+        "expected_recovery_outcome": "The demo-payment-worker subprocess will restart successfully, restoring health check availability and payment processing.",
+        "independent_verification_requirements": [
+          "Verify demo-payment-worker /healthz returns status 200 ok",
+          "Verify resource measurements show process running"
+        ],
+        "human_review_recommended": false,
+        "validation_passed": true,
+        "validation_errors": [],
+        "fallback_reason": null,
+        "retrieved_historical_incidents": [
+          {
+            "id": "LIVE-INC-E785F9",
+            "service_id": "demo-payment-worker",
+            "title": "Live service failure detected on demo-payment-worker",
+            "root_cause": "The demo-payment-worker subprocess was stopped or crashed, preventing incoming health checks and payment processing tasks.",
+            "action_taken": "restart_demo_payment_worker",
+            "outcome": "resolved",
+            "mttr_seconds": 0.0,
+            "historical_evidence": true,
+            "relevance_reason": "Matched resolved incident on demo-payment-worker"
+          },
+          {
+            "id": "LIVE-INC-4BD87F",
+            "service_id": "demo-payment-worker",
+            "title": "Live service failure detected on demo-payment-worker",
+            "root_cause": "The demo-payment-worker process has been stopped or crashed.",
+            "action_taken": "restart_demo_payment_worker",
+            "outcome": "resolved",
+            "mttr_seconds": 0.0,
+            "historical_evidence": true,
+            "relevance_reason": "Matched resolved incident on demo-payment-worker"
+          }
+        ]
+      },
+      "verification": {
+        "verified": true,
+        "consecutive_passed": 3,
+        "consecutive_required": 3,
+        "started_at": "2026-12-05T11:02:36.775233+00:00",
+        "completed_at": "2026-12-05T11:02:39.052126+00:00",
+        "checks": [
+          {
+            "timestamp": "2026-12-05T11:02:37.796353+00:00",
+            "cycle_ok": false,
+            "payment_health_status": null,
+            "payment_latency_ms": 1007.2,
+            "order_health_status": 200,
+            "order_latency_ms": 3.38,
+            "transaction_status": 200,
+            "transaction_duration_ms": 10.29,
+            "correlation_id": "corr-a25dfb3b"
+          },
+          {
+            "timestamp": "2026-12-05T11:02:38.213836+00:00",
+            "cycle_ok": true,
+            "payment_health_status": 200,
+            "payment_latency_ms": 3.07,
+            "order_health_status": 200,
+            "order_latency_ms": 3.63,
+            "transaction_status": 200,
+            "transaction_duration_ms": 6.7,
+            "correlation_id": "corr-bd40292e"
+          },
+          {
+            "timestamp": "2026-12-05T11:02:38.634405+00:00",
+            "cycle_ok": true,
+            "payment_health_status": 200,
+            "payment_latency_ms": 3.85,
+            "order_health_status": 200,
+            "order_latency_ms": 3.08,
+            "transaction_status": 200,
+            "transaction_duration_ms": 7.07,
+            "correlation_id": "corr-c797a329"
+          },
+          {
+            "timestamp": "2026-12-05T11:02:39.052111+00:00",
+            "cycle_ok": true,
+            "payment_health_status": 200,
+            "payment_latency_ms": 3.6,
+            "order_health_status": 200,
+            "order_latency_ms": 2.92,
+            "transaction_status": 200,
+            "transaction_duration_ms": 7.28,
+            "correlation_id": "corr-9559b481"
+          }
+        ],
+        "summary": "Recovery independently verified (3/3 consecutive full-stack HTTP + transaction checks passed)."
+      },
+      "post_recovery_order": {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 8.53
+      }
+    }
+  ]
+}

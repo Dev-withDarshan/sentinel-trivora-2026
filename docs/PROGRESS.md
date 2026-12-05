@@ -25,6 +25,15 @@
    - Removed `active_fault` ground-truth leakage from `GeminiInvestigator` and isolated `evaluator.py` runs (`5/5` deterministic baseline evaluation).
    - Verified: 17/17 `pytest` tests passed, clean `npm run build`, real `psutil` telemetry (`65.07 MiB` on `demo-order-api`, `58.73 MiB` on `demo-payment-worker`), 60s healthy observation (`40` probes, `0` false positives), and 3/3 controlled outage/detection/recovery trials (`MTTD=2089.51 ms`, `2` duplicate alerts suppressed per trial, `3/3` recovery checks passed).
 
+6. **Phase 05 — Evidence-Grounded Gemini Intelligence Engine** *(Completed)*
+   - Integrated live Google Gemini (`gemini-3.5-flash-lite` via `google-genai`) with typed structured output (`GeminiInvestigationOutput`) and explicit `LiveGeminiProvider` / `DeterministicLiveBaseline` / `unavailable` separation.
+   - Added independent `validate_investigation_output()` hallucination guard (rejects fabricated evidence IDs, unauthorized targets/actions, and unsupported preconditions).
+   - Added async investigation orchestration (`LiveInvestigationService` + `LiveLabMonitor`) with duplicate prevention, bounded concurrency, timeouts, retry/fallback tracking, cancellation, and stale-result rejection.
+   - Integrated verified historical incident retrieval (`retrieve_relevant_history`, excluding `mem-seed-*` and evaluation runs).
+   - Hardened all mutating simulator & Live Lab endpoints with `X-Operator-Token` and restricted CORS to local dev origins.
+   - Built 15-case independent evaluation suite (`backend/eval_fixtures/live_eval_cases.py`, `backend/app/live_evaluator.py`): `15/15` deterministic baseline, `2/3` live Gemini smoke eval.
+   - Verified: 28/28 `pytest` tests passed, clean `npm run build`, and 3/3 real Gemini outage investigation trials (`5728.73 ms`, `5703.84 ms`, `4298.94 ms`, all `gemini_validated`, `0` auto-executions, `3/3` manual recovery verifications).
+
 ## Known Baseline Limitations
 - Target services are currently in-memory `ServiceNode` simulations rather than real processes.
 - `ai_investigator.py` fallback currently checks `svc.active_fault` directly (label leakage).

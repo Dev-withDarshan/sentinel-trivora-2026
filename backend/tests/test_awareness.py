@@ -165,7 +165,7 @@ def test_local_analyzer_cannot_access_active_fault_and_eval_is_isolated(tmp_path
 
     mem_path = tmp_path / "op_mem.db"
     store = IncidentMemoryStore(str(mem_path))
-    inv = GeminiInvestigator(store)
+    inv = GeminiInvestigator(store, use_gemini=False)
 
     # Even if active_fault is set to a misleading hidden value, analyzer must ignore active_fault
     sim.services["payment-worker"].active_fault = "db_pool_exhaustion"
@@ -179,7 +179,7 @@ def test_local_analyzer_cannot_access_active_fault_and_eval_is_isolated(tmp_path
 
     # Evaluation runs must not add entries to operational IncidentMemoryStore
     before_count = len(store.list_memory(limit=50))
-    eval_report = run_evaluation_suite(inv)
+    eval_report = run_evaluation_suite(inv, use_gemini=False)
     after_count = len(store.list_memory(limit=50))
     assert before_count == after_count
     assert eval_report["model_mode"] == "deterministic_baseline_evaluation"

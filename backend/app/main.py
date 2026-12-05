@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from .config import settings
 from .evaluator import run_evaluation_suite
 from .healer import SelfHealingOrchestrator
+from .live_evaluator import run_independent_live_evaluation
 from .live_monitor import LiveLabMonitor
 from .live_supervisor import PortInUseError, ProcessSupervisor
 from .models import ChaosType
@@ -23,7 +24,7 @@ live_supervisor = ProcessSupervisor(
     payment_port=settings.live_lab_payment_port,
 )
 live_supervisor.register_atexit()
-live_monitor = LiveLabMonitor(live_supervisor)
+live_monitor = LiveLabMonitor(live_supervisor, memory_store=orchestrator.memory)
 _ws_clients: set[WebSocket] = set()
 _probe_in_flight = False
 
@@ -119,7 +120,12 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -144,12 +150,19 @@ class LiveOrderRequest(BaseModel):
     amount_usd: float = Field(default=25.0, gt=0, le=10000)
 
 
+class LiveEvalRequest(BaseModel):
+    use_gemini: bool = False
+    max_cases: int | None = None
+
+
 @app.get("/api/health")
 async def health():
     return {
         "status": "ok",
         "service": "sentinel-ai",
         "ai_mode": "live-gemini" if orchestrator.investigator.is_live_gemini else "local-fallback",
+        "gemini_configured": bool(settings.gemini_api_key.strip()),
+        "gemini_model": settings.gemini_model,
         "operation_mode": orchestrator.operation_mode,
         "operator_auth_configured": bool(settings.sentinel_operator_token.strip()),
     }
@@ -162,21 +175,21 @@ async def get_state():
 
 # --- Simulation Sandbox Endpoints ---
 
-@app.post("/api/chaos/inject")
+@app.post("/api/chaos/inject", dependencies=[Depends(require_operator_token)])
 async def inject_chaos(req: ChaosRequest):
     res = await orchestrator.inject_chaos(req.chaos_type, req.target_service)
     await _broadcast_snapshot()
     return res
 
 
-@app.post("/api/chaos/reset")
+@app.post("/api/chaos/reset", dependencies=[Depends(require_operator_token)])
 async def reset_cluster():
     await orchestrator.reset_cluster()
     await _broadcast_snapshot()
     return {"status": "reset"}
 
 
-@app.post("/api/incidents/{incident_id}/approve")
+@app.post("/api/incidents/{incident_id}/approve", dependencies=[Depends(require_operator_token)])
 async def approve_incident(incident_id: str, req: ApproveRequest | None = None):
     idx = req.action_index if req else 0
     inc = await orchestrator.approve_incident(incident_id, idx)
@@ -186,7 +199,7 @@ async def approve_incident(incident_id: str, req: ApproveRequest | None = None):
     return inc.model_dump()
 
 
-@app.post("/api/incidents/{incident_id}/reject")
+@app.post("/api/incidents/{incident_id}/reject", dependencies=[Depends(require_operator_token)])
 async def reject_incident(incident_id: str):
     inc = await orchestrator.reject_incident(incident_id)
     if not inc:
@@ -195,7 +208,7 @@ async def reject_incident(incident_id: str):
     return inc.model_dump()
 
 
-@app.post("/api/mode")
+@app.post("/api/mode", dependencies=[Depends(require_operator_token)])
 async def set_mode(req: ModeRequest):
     if req.mode not in ("autonomous", "assisted"):
         raise HTTPException(status_code=400, detail="Mode must be 'autonomous' or 'assisted'")
@@ -211,7 +224,7 @@ async def set_mode(req: ModeRequest):
     return {"operation_mode": orchestrator.operation_mode}
 
 
-@app.post("/api/eval/run")
+@app.post("/api/eval/run", dependencies=[Depends(require_operator_token)])
 async def run_eval():
     return run_evaluation_suite(orchestrator.investigator)
 
@@ -329,6 +342,34 @@ async def get_live_lab_incidents():
         ],
         "operational_metrics": live_monitor.detector.get_metrics_summary(),
     }
+
+
+@app.post("/api/live-lab/incidents/{incident_id}/reinvestigate", dependencies=[Depends(require_operator_token)])
+async def reinvestigate_live_incident(incident_id: str):
+    inc = live_monitor.detector.incidents.get(incident_id)
+    if not inc:
+        raise HTTPException(status_code=404, detail="Live incident not found")
+    scheduled = live_monitor.schedule_investigation(inc, force=True)
+    if not scheduled:
+        raise HTTPException(
+            status_code=429,
+            detail="Reinvestigation skipped: cooldown active, investigation in progress, or evidence unchanged.",
+        )
+    orchestrator.memory.add_audit(
+        actor="operator",
+        action="live_lab_reinvestigate",
+        target=incident_id,
+        outcome="scheduled",
+        details=f"Authorized manual reinvestigation for {incident_id}",
+    )
+    await _broadcast_snapshot()
+    return {"status": "investigating", "incident_id": incident_id}
+
+
+@app.post("/api/live-lab/eval", dependencies=[Depends(require_operator_token)])
+async def run_live_lab_eval(req: LiveEvalRequest | None = None):
+    r = req or LiveEvalRequest()
+    return await run_independent_live_evaluation(use_gemini=r.use_gemini, max_cases=r.max_cases)
 
 
 @app.get("/api/live-lab/incidents/{incident_id}/evidence")

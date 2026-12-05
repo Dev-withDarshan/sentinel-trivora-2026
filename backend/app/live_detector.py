@@ -10,6 +10,7 @@ import uuid
 from pydantic import BaseModel, Field
 
 from .evidence_contract import EvidenceRecord, EvidenceSnapshot, sanitize_untrusted_text
+from .live_investigation_schema import LiveInvestigationResult
 
 LIVE_DEPENDENCY_GRAPH: dict[str, list[str]] = {
     "demo-order-api": ["demo-payment-worker"],
@@ -54,6 +55,9 @@ class LiveIncident(BaseModel):
     recovery_verification_status: str = "not_started"
     causal_graph: dict[str, Any] = Field(default_factory=dict)
     evidence_snapshot: EvidenceSnapshot | None = None
+    investigation_status: str = "not_started"  # "not_started" | "investigating" | "completed"
+    investigation: LiveInvestigationResult | None = None
+    last_evidence_hash: str | None = None
     timeline: list[dict[str, Any]] = Field(default_factory=list)
 
 

@@ -25,6 +25,7 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
   const [amountUsd, setAmountUsd] = useState('25.00');
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [selectedEvidenceId, setSelectedEvidenceId] = useState<string | null>(null);
 
   const handleTokenChange = (val: string) => {
     setOperatorToken(val);
@@ -414,6 +415,122 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
                       <div className="text-[11px] text-slate-400">
                         Sanitized Evidence Records ({inc.evidence_snapshot.evidence_records.length} attached, schema v
                         {inc.evidence_snapshot.schema_version})
+                      </div>
+                    )}
+
+                    {/* Phase 05: Evidence-Grounded Gemini / Baseline Investigation */}
+                    {inc.investigation_status === 'investigating' && !inc.investigation && (
+                      <div className="rounded-lg border border-cyan-500/30 bg-cyan-950/20 p-2.5 text-xs text-cyan-300">
+                        Gemini investigating observable evidence...
+                      </div>
+                    )}
+
+                    {inc.investigation && (
+                      <div className="mt-2 space-y-2 rounded-lg border border-indigo-500/30 bg-indigo-950/20 p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                inc.investigation.provider === 'gemini' && inc.investigation.validation_passed
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : inc.investigation.provider === 'deterministic_baseline'
+                                    ? 'bg-amber-500/20 text-amber-300'
+                                    : 'bg-rose-500/20 text-rose-300'
+                              }`}
+                            >
+                              {inc.investigation.status.replace('_', ' ')}
+                            </span>
+                            <span className="font-mono text-[11px] text-indigo-300">
+                              {inc.investigation.provider}:{inc.investigation.model_id}
+                            </span>
+                            {inc.investigation.latency_ms !== null && (
+                              <span className="font-mono text-[11px] text-slate-400">
+                                ({inc.investigation.latency_ms}ms)
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            onClick={() =>
+                              callControl(
+                                `/api/live-lab/incidents/${inc.id}/reinvestigate`,
+                                'reinvestigate'
+                              )
+                            }
+                            disabled={busy !== null}
+                            className="rounded border border-indigo-500/40 bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50"
+                          >
+                            Reinvestigate
+                          </button>
+                        </div>
+
+                        {inc.investigation.fallback_reason && (
+                          <div className="rounded bg-amber-950/40 px-2 py-1 text-[11px] text-amber-300">
+                            Fallback reason: {inc.investigation.fallback_reason}
+                          </div>
+                        )}
+
+                        <p className="text-slate-200">{inc.investigation.incident_summary}</p>
+                        <div className="text-[11px] text-slate-300">
+                          <span className="font-semibold text-slate-400">Root Cause Hypothesis:</span>{' '}
+                          {inc.investigation.primary_root_cause_hypothesis}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="text-slate-400">Uncertainty:</span>
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono uppercase text-amber-300">
+                            {inc.investigation.uncertainty_level}
+                          </span>
+                          <span className="text-slate-400">{inc.investigation.uncertainty_explanation}</span>
+                        </div>
+
+                        {/* Clickable Evidence References */}
+                        {inc.investigation.supporting_evidence_ids.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-semibold text-slate-400 uppercase">
+                              Supporting Evidence IDs (Click to inspect)
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {inc.investigation.supporting_evidence_ids.map((eid) => (
+                                <button
+                                  key={eid}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedEvidenceId(selectedEvidenceId === eid ? null : eid)
+                                  }
+                                  className="rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300 hover:bg-cyan-500/20"
+                                >
+                                  {eid}
+                                </button>
+                              ))}
+                            </div>
+                            {selectedEvidenceId && inc.evidence_snapshot && (
+                              <div className="rounded bg-slate-950/80 p-2 font-mono text-[11px] text-slate-300">
+                                {inc.evidence_snapshot.evidence_records.find(
+                                  (r) => r.evidence_id === selectedEvidenceId
+                                )?.summary ?? 'Evidence record not found'}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {inc.investigation.retrieved_historical_incidents.length > 0 && (
+                          <div className="rounded border border-slate-800 bg-slate-950/70 p-2 text-[11px] text-slate-300">
+                            <span className="font-semibold text-cyan-300">Historical Evidence:</span>{' '}
+                            {inc.investigation.retrieved_historical_incidents[0].title} (
+                            {inc.investigation.retrieved_historical_incidents[0].relevance_reason})
+                          </div>
+                        )}
+
+                        <div className="rounded border border-slate-800 bg-slate-950/80 p-2 text-[11px]">
+                          <div className="font-semibold text-emerald-300">
+                            Recommended Action (Manual Review): {inc.investigation.proposed_recovery_action} →{' '}
+                            {inc.investigation.recovery_target}
+                          </div>
+                          <div className="text-slate-400">
+                            Validation: {inc.investigation.validation_passed ? 'PASSED' : 'FAILED'} · Human
+                            review: {inc.investigation.human_review_recommended ? 'Recommended' : 'Optional'}
+                          </div>
+                        </div>
                       </div>
                     )}
                   </>

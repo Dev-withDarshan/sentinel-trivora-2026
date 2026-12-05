@@ -3,14 +3,19 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from datetime import datetime, timezone
+import hashlib
+import json
 import time
 from typing import Any
 
 import httpx
 
-from .live_detector import LiveAnomalyDetector, LiveDetectorConfig
+from .live_detector import LiveAnomalyDetector, LiveDetectorConfig, LiveIncident
+from .live_investigation_schema import LiveInvestigationResult
+from .live_investigator import LiveInvestigationService
 from .live_resources import get_process_resources
 from .live_supervisor import ProcessSupervisor
+from .memory import IncidentMemoryStore
 
 
 def _utc_now() -> str:
@@ -29,9 +34,13 @@ class LiveLabMonitor:
         self,
         supervisor: ProcessSupervisor,
         detector_config: LiveDetectorConfig | None = None,
+        memory_store: IncidentMemoryStore | None = None,
+        investigator: LiveInvestigationService | None = None,
     ) -> None:
         self.supervisor = supervisor
+        self.memory = memory_store
         self.detector = LiveAnomalyDetector(detector_config)
+        self.investigator = investigator or LiveInvestigationService(memory_store=memory_store)
         self.lab_active: bool = False
         self._probe_history: dict[str, deque[dict[str, Any]]] = {
             "demo-order-api": deque(maxlen=self.OBSERVATION_WINDOW_PROBES),
@@ -50,6 +59,9 @@ class LiveLabMonitor:
         self._tx_history: deque[dict[str, Any]] = deque(maxlen=25)
         self._last_verification: dict[str, Any] | None = None
         self._client: httpx.AsyncClient | None = None
+        self._inv_semaphore = asyncio.Semaphore(1)
+        self._inv_tasks: dict[str, asyncio.Task[None]] = {}
+        self._reinv_cooldown: dict[str, float] = {}
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
@@ -61,9 +73,72 @@ class LiveLabMonitor:
         return self._client
 
     async def aclose(self) -> None:
+        for inc_id, task in list(self._inv_tasks.items()):
+            if not task.done():
+                task.cancel()
+            self._inv_tasks.pop(inc_id, None)
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()
             self._client = None
+
+    @staticmethod
+    def _evidence_hash(inc: LiveIncident) -> str:
+        if not inc.evidence_snapshot:
+            return ""
+        payload = {
+            "probes": inc.evidence_snapshot.http_probes,
+            "errors": inc.evidence_snapshot.error_classifications,
+            "txs": inc.evidence_snapshot.transaction_outcomes,
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
+
+    async def _run_investigation_task(self, inc: LiveIncident) -> None:
+        if not inc.evidence_snapshot:
+            inc.investigation_status = "completed"
+            return
+        async with self._inv_semaphore:
+            try:
+                snap = inc.evidence_snapshot
+                result: LiveInvestigationResult = await self.investigator.investigate_snapshot(snap)
+                # Stale result protection: do not overwrite resolved/replaced incidents
+                if inc.status not in ("open", "reopened"):
+                    return
+                inc.investigation = result
+                inc.investigation_status = "completed"
+                inc.last_evidence_hash = self._evidence_hash(inc)
+                inc.timeline.append(
+                    {
+                        "timestamp": _utc_now(),
+                        "actor": f"{result.provider}:{result.model_id}",
+                        "phase": "ai_investigation",
+                        "message": f"[{result.status}] {result.incident_summary}",
+                    }
+                )
+            except asyncio.CancelledError:
+                inc.investigation_status = "not_started"
+                raise
+            finally:
+                self._inv_tasks.pop(inc.id, None)
+
+    def schedule_investigation(self, inc: LiveIncident, force: bool = False) -> bool:
+        if not inc.evidence_snapshot or inc.status not in ("open", "reopened"):
+            return False
+        if inc.id in self._inv_tasks and not self._inv_tasks[inc.id].done():
+            return False
+        if not force and inc.investigation_status != "not_started":
+            return False
+        if force:
+            now = time.monotonic()
+            if now - self._reinv_cooldown.get(inc.id, 0.0) < 5.0:
+                return False
+            ev_hash = self._evidence_hash(inc)
+            if ev_hash and ev_hash == inc.last_evidence_hash and inc.investigation is not None:
+                return False
+            self._reinv_cooldown[inc.id] = now
+
+        inc.investigation_status = "investigating"
+        self._inv_tasks[inc.id] = asyncio.create_task(self._run_investigation_task(inc))
+        return True
 
     async def probe_service(self, name: str) -> dict[str, Any]:
         info = self.supervisor.get_process_info(name)
@@ -200,7 +275,7 @@ class LiveLabMonitor:
                 get_process_resources(self.supervisor, "demo-payment-worker"),
             ]
         )
-        self.detector.evaluate_cycle(
+        inc = self.detector.evaluate_cycle(
             lab_active=self.lab_active,
             probes=probes,
             probe_histories={k: list(v) for k, v in self._probe_history.items()},
@@ -208,6 +283,8 @@ class LiveLabMonitor:
             logs=self.supervisor.get_logs(limit=20),
             resources=resources,
         )
+        if inc is not None and inc.status == "open" and inc.investigation_status == "not_started":
+            self.schedule_investigation(inc, force=False)
         return probes
 
     async def verify_recovery(
@@ -274,6 +351,39 @@ class LiveLabMonitor:
         }
         self._last_verification = report
         self.detector.record_verification_outcome(report)
+        if report.get("verified") and self.memory is not None:
+            resolved_inc = next(
+                (i for i in reversed(list(self.detector.incidents.values())) if i.status == "resolved"),
+                None,
+            )
+            if resolved_inc is not None:
+                root_cause = (
+                    resolved_inc.investigation.primary_root_cause_hypothesis
+                    if resolved_inc.investigation
+                    else resolved_inc.title
+                )
+                with self.memory._connect() as conn:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO incident_memory (
+                            id, service_id, title, severity, anomaly_signals,
+                            root_cause, action_taken, outcome, mttr_seconds, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            resolved_inc.id,
+                            resolved_inc.suspected_component,
+                            resolved_inc.title,
+                            resolved_inc.severity,
+                            json.dumps(resolved_inc.observed_symptoms),
+                            root_cause,
+                            "restart_demo_payment_worker",
+                            "resolved",
+                            0.0,
+                            resolved_inc.detected_at,
+                        ),
+                    )
+                    conn.commit()
         return report
 
     def get_snapshot(self) -> dict[str, Any]:

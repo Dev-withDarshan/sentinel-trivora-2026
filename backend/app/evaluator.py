@@ -11,15 +11,16 @@ from .safety import SafetyPolicyEngine
 from .telemetry import ClusterSimulator
 
 
-def run_evaluation_suite(investigator: GeminiInvestigator) -> dict:
+def run_evaluation_suite(investigator: GeminiInvestigator, use_gemini: bool | None = None) -> dict:
     """
     Runs 5 reproducible chaos scenarios against an isolated investigator & Safety Policy Engine.
     Uses a temporary isolated memory store so seeded/live operational history never leaks answers
     and evaluation runs never contaminate operational incident history.
     """
+    enable_gemini = investigator.is_live_gemini if use_gemini is None else use_gemini
     with tempfile.TemporaryDirectory() as tmpdir:
         isolated_memory = IncidentMemoryStore(f"{tmpdir}/eval_isolated.db")
-        isolated_investigator = GeminiInvestigator(isolated_memory)
+        isolated_investigator = GeminiInvestigator(isolated_memory, use_gemini=enable_gemini)
         return _execute_eval(isolated_investigator)
 
 

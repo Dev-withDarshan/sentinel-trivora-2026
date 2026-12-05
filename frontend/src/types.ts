@@ -223,6 +223,45 @@ export interface LiveLabVerification {
   }>;
 }
 
+export interface LiveInvestigationResult {
+  investigation_id: string;
+  incident_id: string;
+  provider: 'gemini' | 'deterministic_baseline' | 'unavailable';
+  model_id: string;
+  status: string;
+  created_at: string;
+  latency_ms: number | null;
+  incident_summary: string;
+  observed_symptoms: string[];
+  likely_affected_component: string;
+  primary_root_cause_hypothesis: string;
+  supporting_evidence_ids: string[];
+  contradictory_evidence_ids: string[];
+  alternative_hypotheses: string[];
+  uncertainty_level: string;
+  uncertainty_explanation: string;
+  missing_evidence: string[];
+  suggested_additional_observations: string[];
+  customer_facing_impact: string;
+  proposed_recovery_action: string;
+  recovery_target: string;
+  preconditions: string[];
+  potential_risks: string[];
+  expected_recovery_outcome: string;
+  independent_verification_requirements: string[];
+  human_review_recommended: boolean;
+  validation_passed: boolean;
+  validation_errors: string[];
+  fallback_reason: string | null;
+  retrieved_historical_incidents: Array<{
+    id: string;
+    service_id: string;
+    title: string;
+    action_taken: string;
+    relevance_reason: string;
+  }>;
+}
+
 export interface LiveLabIncident {
   id: string;
   source: string;
@@ -251,6 +290,8 @@ export interface LiveLabIncident {
     schema_version: string;
     evidence_records: Array<{ evidence_id: string; source_provenance: string; kind: string; summary: string }>;
   } | null;
+  investigation_status?: string;
+  investigation?: LiveInvestigationResult | null;
   timeline: Array<{ timestamp: string; actor: string; phase: string; message: string }>;
 }
 

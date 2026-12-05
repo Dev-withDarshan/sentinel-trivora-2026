@@ -77,16 +77,24 @@ export default function App() {
     };
   }, []);
 
+  const authHeaders = () => {
+    const tok = (sessionStorage.getItem('sentinel_operator_token') ?? '').trim();
+    return {
+      'Content-Type': 'application/json',
+      ...(tok ? { 'X-Operator-Token': tok } : {}),
+    };
+  };
+
   const injectChaos = async (chaosType: string) => {
     await fetch('/api/chaos/inject', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ chaos_type: chaosType }),
     });
   };
 
   const resetCluster = async () => {
-    await fetch('/api/chaos/reset', { method: 'POST' });
+    await fetch('/api/chaos/reset', { method: 'POST', headers: authHeaders() });
   };
 
   const toggleMode = async () => {
@@ -94,7 +102,7 @@ export default function App() {
     const next = snapshot.analytics.operation_mode === 'autonomous' ? 'assisted' : 'autonomous';
     await fetch('/api/mode', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ mode: next }),
     });
   };
@@ -102,17 +110,17 @@ export default function App() {
   const approveIncident = async (id: string, actionIndex = 0) => {
     await fetch(`/api/incidents/${id}/approve`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ action_index: actionIndex }),
     });
   };
 
   const rejectIncident = async (id: string) => {
-    await fetch(`/api/incidents/${id}/reject`, { method: 'POST' });
+    await fetch(`/api/incidents/${id}/reject`, { method: 'POST', headers: authHeaders() });
   };
 
   const runEval = async (): Promise<EvalRunResult> => {
-    const res = await fetch('/api/eval/run', { method: 'POST' });
+    const res = await fetch('/api/eval/run', { method: 'POST', headers: authHeaders() });
     return res.json();
   };
 
