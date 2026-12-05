@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 import secrets
+import time
 
-from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -177,7 +179,11 @@ CLOUDSTORE_CATALOG = [
     {"id": "serverless-worker-pack", "name": "Serverless Worker Pack", "unit_price_usd": 12.0, "spec": "100k Invocations (Synthetic Demo)"},
 ]
 _CATALOG_BY_ID = {p["id"]: p for p in CLOUDSTORE_CATALOG}
+_MAX_CUSTOMER_IDEMPOTENCY = 100
 _CUSTOMER_IDEMPOTENCY: dict[str, dict] = {}
+_CUSTOMER_RATE_LIMIT_MAX = 20
+_CUSTOMER_RATE_LIMIT_WINDOW_S = 10.0
+_CUSTOMER_ORDER_TIMESTAMPS: dict[str, deque[float]] = {}
 
 
 class CustomerOrderRequest(BaseModel):
@@ -552,7 +558,19 @@ async def get_customer_state():
 
 
 @app.post("/api/customer/orders")
-async def place_customer_order(req: CustomerOrderRequest):
+async def place_customer_order(req: CustomerOrderRequest, request: Request):
+    client_host = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    bucket = _CUSTOMER_ORDER_TIMESTAMPS.setdefault(client_host, deque())
+    while bucket and (now - bucket[0]) > _CUSTOMER_RATE_LIMIT_WINDOW_S:
+        bucket.popleft()
+    if len(bucket) >= _CUSTOMER_RATE_LIMIT_MAX:
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit exceeded for customer orders. Please retry shortly.",
+        )
+    bucket.append(now)
+
     product = _CATALOG_BY_ID.get(req.product_id)
     if not product:
         raise HTTPException(status_code=400, detail="Unknown catalog product_id")
@@ -567,8 +585,9 @@ async def place_customer_order(req: CustomerOrderRequest):
         tx_kind="customer",
     )
     if req.idempotency_key:
-        if len(_CUSTOMER_IDEMPOTENCY) > 100:
-            _CUSTOMER_IDEMPOTENCY.clear()
+        if len(_CUSTOMER_IDEMPOTENCY) >= _MAX_CUSTOMER_IDEMPOTENCY:
+            oldest_key = next(iter(_CUSTOMER_IDEMPOTENCY))
+            _CUSTOMER_IDEMPOTENCY.pop(oldest_key, None)
         _CUSTOMER_IDEMPOTENCY[req.idempotency_key] = tx
     await _broadcast_snapshot()
     return tx

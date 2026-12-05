@@ -77,3 +77,26 @@
   ```powershell
   .\backend\.venv\Scripts\pytest.exe backend\tests\test_sentinel.py -v
   ```
+
+---
+
+## Phase 08 — Premium Product Design & Demonstration Experience (Completed)
+
+- **Git Checkpoint:** `731b9ac` (`v0.6.0-trust-experience`) created prior to Phase 08 frontend redesign.
+- **Design System & Brand:** Authored `docs/UI_DESIGN_SYSTEM.md`, added Sentinel CSS design tokens (`#0B1018`, `#101722`, `#141D2B`, `#273444`, `#2DD4BF`, `#46C98A`, `#E5AA57`, `#F07178`, `#9D8DF1`), `:focus-visible`, `prefers-reduced-motion`, and original SVG `BrandMark` (`frontend/src/components/BrandMark.tsx`).
+- **Mission Control Shell & Navigation (`frontend/src/App.tsx`):** Persistent collapsible sidebar grouped into **OPERATIONS** (`Overview`, `Live Operations`, `Incident Time Machine`), **GOVERNANCE** (`Recovery Trust Center`, `Evaluation & Benchmarks`), and **DEMONSTRATION** (`CloudStore Experience`, `Simulation Sandbox`), plus **Demonstration Theater** split-screen mode and explicit `SIMULATION SANDBOX — SYNTHETIC TELEMETRY` labeling.
+- **Live Operations & Overview:** Added `OverviewWorkspace.tsx` and `LiveTopologyInteractive.tsx`, refactored `LiveLabPanel.tsx` with confirmation dialogs for Autonomous Mode & Stop Payment Worker, collapsible/searchable logs, clickable `ev-...` evidence inspector, and incident-bound `verification_result`.
+- **CloudStore Light Theme:** Redesigned `CustomerStorefront.tsx` into a crisp light-themed cloud compute storefront preserving `/api/customer/*` and standalone `/?view=customer`.
+- **Verification:**
+  - `pytest` (all suites): **all tests passing** (see Phase 08 quality check report).
+  - **Phase 06 Autonomous Recovery Mean:** Corrected to **11724.34 ms** (`11.72 s`), computed from `[12698.35, 13391.75, 9082.92]` ms in `phase_06_experiments.json`.
+
+---
+
+## Phase 08B — Final Visual Polish & Safety Verification (Completed)
+
+- **Shell, Overview & Theater (`App.tsx`, `OverviewWorkspace.tsx`, `RecoveryLifecycleTimeline.tsx`):** Brand subtitle & tagline preserved; duplicate top-bar Emergency Stop removed; Overview embeds `LiveTopologyInteractive` and human-readable durations (`11.20 s`); Demonstration Theater includes connected 7-stage recovery timeline and projector-readable verification strip.
+- **Live Operations, Time Machine & Trust Center (`LiveLabPanel.tsx`, `IncidentTimeMachine.tsx`, `TrustCenterPanel.tsx`):** Historical vs current state clearly separated on resolved incidents; structured event details with collapsible Raw JSON; 4-stage Trust Center with supporting tamper-evident audit bar and human-readable guardrails/units.
+- **CloudStore & Simulation (`CustomerStorefront.tsx`, `TopologyGraph.tsx`, `IncidentPanel.tsx`):** Distinct product icons, visible vs cumulative counts, `6 synthetic microservices`, and `Simulated Service Dependency Map`.
+- **Safety Guards & Regression Tests (`backend/app/main.py`, `backend/tests/test_phase08_safety.py`, `frontend/tests/ui-regression.test.ts`):** Added sliding-window rate limiting (`429`) and bounded FIFO idempotency eviction (`100` max) on `POST /api/customer/orders`; added tests for queued Emergency Stop blocking, stale recommendation rejection, and incident-bound verification.
+  - `npm run build` (`frontend/`): **0 TypeScript errors**, built in 1.19s (`dist/assets/index-DK9qjncI.css 42.06 kB` / gzip `8.29 kB`, `dist/assets/index-BTcxP4wo.js 335.53 kB` / gzip `94.78 kB`; compared to pre-Phase 08 CSS `45.15 kB` / gzip `7.78 kB`, JS `311.07 kB` / gzip `89.58 kB`).

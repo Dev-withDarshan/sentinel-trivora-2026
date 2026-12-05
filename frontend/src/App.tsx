@@ -1,36 +1,80 @@
 import { useEffect, useState } from 'react';
 import {
   Activity,
-  AlertOctagon,
   Bot,
+  ChevronLeft,
+  ChevronRight,
   Cloud,
+  Columns2,
   Flame,
   FlaskConical,
   History,
-  Layers,
+  LayoutDashboard,
+  Menu,
   RefreshCw,
   Server,
-  Shield,
   ShieldCheck,
   Terminal,
+  X,
   Zap,
 } from 'lucide-react';
+import { BrandMark } from './components/BrandMark';
 import { CustomerStorefront } from './components/CustomerStorefront';
 import { EvalAndAuditTab } from './components/EvalAndAuditTab';
 import { IncidentPanel } from './components/IncidentPanel';
 import { IncidentTimeMachine } from './components/IncidentTimeMachine';
 import { LiveLabPanel } from './components/LiveLabPanel';
 import { MetricsChart } from './components/MetricsChart';
+import { OverviewWorkspace } from './components/OverviewWorkspace';
+import { RecoveryLifecycleTimeline } from './components/RecoveryLifecycleTimeline';
 import { TopologyGraph } from './components/TopologyGraph';
 import { TrustCenterPanel } from './components/TrustCenterPanel';
 import type { ClusterSnapshot, EvalRunResult } from './types';
+import { formatDurationExact, formatDurationHuman } from './utils/benchmarks';
+
+type WorkspaceId =
+  | 'overview'
+  | 'live_lab'
+  | 'replay'
+  | 'trust'
+  | 'eval'
+  | 'customer'
+  | 'simulation';
 
 const CHAOS_BUTTONS = [
-  { id: 'memory_leak', label: 'Memory Leak (Payment)', color: 'hover:border-amber-500/60 hover:text-amber-300' },
-  { id: 'traffic_spike', label: 'Traffic Spike (Gateway)', color: 'hover:border-cyan-500/60 hover:text-cyan-300' },
-  { id: 'auth_latency', label: 'Cache Storm (Auth)', color: 'hover:border-indigo-500/60 hover:text-indigo-300' },
-  { id: 'bad_deployment', label: 'Bad Canary (Approval)', color: 'hover:border-rose-500/60 hover:text-rose-300' },
-  { id: 'db_pool_exhaustion', label: 'DB Pool Exhaust (Approval)', color: 'hover:border-orange-500/60 hover:text-orange-300' },
+  { id: 'memory_leak', label: 'Memory Leak (Payment)', color: 'hover:border-[#E5AA57]/60 hover:text-[#E5AA57]' },
+  { id: 'traffic_spike', label: 'Traffic Spike (Gateway)', color: 'hover:border-[#2DD4BF]/60 hover:text-[#2DD4BF]' },
+  { id: 'auth_latency', label: 'Cache Storm (Auth)', color: 'hover:border-[#9D8DF1]/60 hover:text-[#9D8DF1]' },
+  { id: 'bad_deployment', label: 'Bad Canary (Approval)', color: 'hover:border-[#F07178]/60 hover:text-[#F07178]' },
+  { id: 'db_pool_exhaustion', label: 'DB Pool Exhaust (Approval)', color: 'hover:border-[#E5AA57]/60 hover:text-[#E5AA57]' },
+];
+
+const NAV_GROUPS: Array<{
+  heading: string;
+  items: Array<{ id: WorkspaceId; label: string; icon: typeof LayoutDashboard }>;
+}> = [
+  {
+    heading: 'Operations',
+    items: [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'live_lab', label: 'Live Operations', icon: Server },
+      { id: 'replay', label: 'Incident Time Machine', icon: History },
+    ],
+  },
+  {
+    heading: 'Governance',
+    items: [
+      { id: 'trust', label: 'Recovery Trust Center', icon: ShieldCheck },
+      { id: 'eval', label: 'Evaluation & Benchmarks', icon: FlaskConical },
+    ],
+  },
+  {
+    heading: 'Demonstration',
+    items: [
+      { id: 'customer', label: 'CloudStore Experience', icon: Cloud },
+      { id: 'simulation', label: 'Simulation Sandbox', icon: Zap },
+    ],
+  },
 ];
 
 export default function App() {
@@ -39,15 +83,33 @@ export default function App() {
     new URLSearchParams(window.location.search).get('view') === 'customer';
 
   const [snapshot, setSnapshot] = useState<ClusterSnapshot | null>(null);
-  const [workspace, setWorkspace] = useState<
-    'live_lab' | 'replay' | 'trust' | 'customer' | 'eval' | 'simulation'
-  >('live_lab');
+  const [workspace, setWorkspace] = useState<WorkspaceId>('overview');
+  const [theaterMode, setTheaterMode] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<string>('');
+  const [geminiConfigured, setGeminiConfigured] = useState(false);
+  const [geminiModel, setGeminiModel] = useState('gemini-3.5-flash-lite');
+
+  const [operatorToken, setOperatorToken] = useState<string>(
+    () => (typeof window !== 'undefined' ? sessionStorage.getItem('sentinel_operator_token') ?? '' : '')
+  );
+
+  // Simulation sandbox state
   const [selectedServiceId, setSelectedServiceId] = useState<string>('api-gateway');
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [logFilterService, setLogFilterService] = useState<string>('all');
-  const [wsConnected, setWsConnected] = useState(false);
+
+  const handleTokenChange = (next: string) => {
+    setOperatorToken(next);
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem('sentinel_operator_token', next);
+    }
+  };
 
   useEffect(() => {
+    if (isCustomerStandalone) return;
     let ws: WebSocket | null = null;
     let pollTimer: number | null = null;
 
@@ -57,9 +119,23 @@ export default function App() {
         if (res.ok) {
           const data: ClusterSnapshot = await res.json();
           setSnapshot(data);
+          setLastUpdated(new Date().toLocaleTimeString());
         }
       } catch {
         // ignore transient startup errors
+      }
+    };
+
+    const fetchHealth = async () => {
+      try {
+        const res = await fetch('/api/health');
+        if (res.ok) {
+          const h = await res.json();
+          setGeminiConfigured(Boolean(h.gemini_configured));
+          if (h.gemini_model) setGeminiModel(String(h.gemini_model));
+        }
+      } catch {
+        // ignore
       }
     };
 
@@ -71,6 +147,7 @@ export default function App() {
         try {
           const data: ClusterSnapshot = JSON.parse(ev.data);
           setSnapshot(data);
+          setLastUpdated(new Date().toLocaleTimeString());
         } catch {
           // ignore malformed frames
         }
@@ -82,16 +159,17 @@ export default function App() {
     };
 
     fetchState();
+    fetchHealth();
     connectWs();
 
     return () => {
       ws?.close();
       if (pollTimer) clearInterval(pollTimer);
     };
-  }, []);
+  }, [isCustomerStandalone]);
 
   const authHeaders = () => {
-    const tok = (sessionStorage.getItem('sentinel_operator_token') ?? '').trim();
+    const tok = operatorToken.trim();
     return {
       'Content-Type': 'application/json',
       ...(tok ? { 'X-Operator-Token': tok } : {}),
@@ -110,7 +188,7 @@ export default function App() {
     await fetch('/api/chaos/reset', { method: 'POST', headers: authHeaders() });
   };
 
-  const toggleMode = async () => {
+  const toggleSimMode = async () => {
     if (!snapshot) return;
     const next = snapshot.analytics.operation_mode === 'autonomous' ? 'assisted' : 'autonomous';
     await fetch('/api/mode', {
@@ -137,6 +215,14 @@ export default function App() {
     return res.json();
   };
 
+  if (isCustomerStandalone) {
+    return <CustomerStorefront standalone />;
+  }
+
+  const liveLab = snapshot?.live_lab;
+  const recoveryMode = (liveLab?.recovery?.mode ?? 'observe').toUpperCase();
+  const emergencyStopped = Boolean(liveLab?.recovery?.emergency_stop);
+
   const services = snapshot?.services ?? [];
   const selectedService = services.find((s) => s.id === selectedServiceId) ?? services[0];
   const activeIncident =
@@ -145,325 +231,440 @@ export default function App() {
     activeIncident && activeIncident.status !== 'resolved'
       ? activeIncident.diagnosis?.blast_radius ?? []
       : [];
-
   const healthyCount = services.filter((s) => s.status === 'healthy').length;
   const filteredLogs = (snapshot?.logs ?? []).filter((l) =>
     logFilterService === 'all' ? true : l.service_id === logFilterService
   );
 
-  if (isCustomerStandalone) {
-    return (
-      <div className="min-h-screen bg-slate-950 text-slate-100">
-        <CustomerStorefront standalone />
+  const currentNavLabel =
+    NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === workspace)?.label ?? 'Overview';
+
+  const latestVerifiedRecovery = liveLab?.last_verification;
+
+  const renderSidebarContent = (isMobile = false) => (
+    <div className="flex h-full flex-col justify-between bg-[#101722] border-r border-[#273444]">
+      <div className="p-3 space-y-5">
+        {/* Brand */}
+        <div className="flex items-center justify-between gap-2 px-1.5 pt-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BrandMark size={28} />
+            {(!sidebarCollapsed || isMobile) && (
+              <div className="min-w-0">
+                <div className="text-sm font-bold tracking-tight text-[#F0F6FC] truncate">
+                  SENTINEL AI
+                </div>
+                <div className="text-[10px] font-semibold text-[#2DD4BF] truncate">
+                  Autonomous Resilience Engine
+                </div>
+                <div className="text-[10px] text-[#94A3B8] truncate">
+                  Don&apos;t just detect failures. Heal them.
+                </div>
+              </div>
+            )}
+          </div>
+          {isMobile ? (
+            <button
+              type="button"
+              aria-label="Close navigation menu"
+              onClick={() => setMobileMenuOpen(false)}
+              className="rounded-lg p-1 text-[#94A3B8] hover:bg-[#141D2B] hover:text-[#F0F6FC]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="rounded-lg p-1 text-[#94A3B8] hover:bg-[#141D2B] hover:text-[#F0F6FC]"
+            >
+              {sidebarCollapsed ? (
+                <ChevronRight className="h-4 w-4" />
+              ) : (
+                <ChevronLeft className="h-4 w-4" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Nav Groups */}
+        <nav aria-label="Mission Control Navigation" className="space-y-4">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.heading} className="space-y-1">
+              {(!sidebarCollapsed || isMobile) && (
+                <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  {group.heading}
+                </div>
+              )}
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = !theaterMode && workspace === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.label}
+                    onClick={() => {
+                      setTheaterMode(false);
+                      setWorkspace(item.id);
+                      if (isMobile) setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-[#2DD4BF]/12 text-[#2DD4BF] border border-[#2DD4BF]/30'
+                        : 'text-[#94A3B8] border border-transparent hover:bg-[#141D2B] hover:text-[#F0F6FC]'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {(!sidebarCollapsed || isMobile) && (
+                      <span className="truncate">{item.label}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
       </div>
-    );
-  }
+
+      {/* Footer Status */}
+      <div className="border-t border-[#273444] p-3 space-y-2 text-[11px]">
+        <div className="flex items-center gap-2 text-[#94A3B8]">
+          <span
+            className={`h-2 w-2 rounded-full shrink-0 ${
+              wsConnected ? 'bg-[#46C98A]' : 'bg-[#E5AA57]'
+            }`}
+          />
+          {(!sidebarCollapsed || isMobile) && (
+            <span className="truncate">
+              {wsConnected ? 'Live Stream Connected' : 'HTTP Polling Fallback'}
+            </span>
+          )}
+        </div>
+        {(!sidebarCollapsed || isMobile) && (
+          <div className="flex items-center gap-2 text-[#94A3B8]">
+            <Bot className="h-3.5 w-3.5 shrink-0 text-[#9D8DF1]" />
+            <span className="truncate font-mono">
+              {geminiConfigured ? geminiModel : 'AI Fallback Only'}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      {/* Header */}
-      <header className="sticky top-0 z-20 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-500 to-indigo-600 shadow-lg shadow-cyan-500/20">
-              <Shield className="h-5 w-5 text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-white">SENTINEL AI</h1>
-                <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
-                  AUTONOMOUS RESILIENCE ENGINE
+    <div className="min-h-screen bg-[#0B1018] text-[#F0F6FC] flex">
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden md:block shrink-0 transition-all duration-200 ${
+          sidebarCollapsed ? 'w-16' : 'w-60'
+        }`}
+      >
+        <div className="sticky top-0 h-screen">{renderSidebarContent(false)}</div>
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div className="w-64 h-full">{renderSidebarContent(true)}</div>
+          <div
+            className="flex-1 bg-black/60"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+        </div>
+      )}
+
+      {/* Main Content Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 border-b border-[#273444] bg-[#0B1018]/90 backdrop-blur px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                aria-label="Open navigation menu"
+                onClick={() => setMobileMenuOpen(true)}
+                className="md:hidden rounded-lg border border-[#273444] bg-[#101722] p-1.5 text-[#F0F6FC]"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-[#64748B] font-mono">TRIVORA // SENTINEL</span>
+                <span className="text-[#273444]">/</span>
+                <span className="font-semibold text-[#F0F6FC]">
+                  {theaterMode ? 'Demonstration Theater' : currentNavLabel}
                 </span>
               </div>
-              <p className="text-xs text-slate-400">Don&apos;t just detect failures. Heal them.</p>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <span
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
-                wsConnected
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-              }`}
-            >
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {lastUpdated && (
+                <span className="hidden sm:inline font-mono text-[11px] text-[#94A3B8]">
+                  Updated {lastUpdated}
+                </span>
+              )}
               <span
-                className={`h-2 w-2 rounded-full ${
-                  wsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-                }`}
-              />
-              {wsConnected ? 'Live Telemetry' : 'Polling'}
-            </span>
-
-            <span className="flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-indigo-300">
-              <Bot className="h-3.5 w-3.5" />
-              AI: {snapshot?.analytics.ai_mode === 'live-gemini' ? 'Live Gemini' : 'Local Analyzer'}
-            </span>
-
-            {workspace === 'simulation' && (
-              <button
-                onClick={toggleMode}
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold transition ${
-                  snapshot?.analytics.operation_mode === 'autonomous'
-                    ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
-                    : 'border-orange-500/40 bg-orange-500/15 text-orange-300 hover:bg-orange-500/25'
+                className={`rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                  emergencyStopped
+                    ? 'border-[#F07178]/50 bg-[#F07178]/15 text-[#F07178]'
+                    : recoveryMode === 'AUTONOMOUS'
+                      ? 'border-[#46C98A]/40 bg-[#46C98A]/10 text-[#46C98A]'
+                      : recoveryMode === 'COPILOT'
+                        ? 'border-[#2DD4BF]/40 bg-[#2DD4BF]/10 text-[#2DD4BF]'
+                        : 'border-[#273444] bg-[#101722] text-[#94A3B8]'
                 }`}
               >
-                <Zap className="h-3.5 w-3.5" />
-                Sandbox Mode: {snapshot?.analytics.operation_mode === 'autonomous' ? 'Autonomous' : 'Assisted'}
+                LIVE LAB: {emergencyStopped ? 'EMERGENCY STOP' : recoveryMode}
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setTheaterMode((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold transition-colors ${
+                  theaterMode
+                    ? 'border-[#2DD4BF] bg-[#2DD4BF] text-[#0B1018]'
+                    : 'border-[#273444] bg-[#101722] text-[#F0F6FC] hover:border-[#2DD4BF]/50'
+                }`}
+              >
+                <Columns2 className="h-3.5 w-3.5" />
+                {theaterMode ? 'Exit Theater' : 'Demonstration Theater'}
               </button>
-            )}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="mx-auto max-w-7xl space-y-4 px-4 py-4">
-        {/* Workspace Navigation */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
-          <button
-            onClick={() => setWorkspace('live_lab')}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-              workspace === 'live_lab'
-                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Server className="h-3.5 w-3.5" /> Live Operations
-          </button>
-          <button
-            onClick={() => setWorkspace('replay')}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-              workspace === 'replay'
-                ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-300'
-                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <History className="h-3.5 w-3.5" /> Incident Replay
-          </button>
-          <button
-            onClick={() => setWorkspace('trust')}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-              workspace === 'trust'
-                ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
-                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" /> Recovery Trust Center
-          </button>
-          <button
-            onClick={() => setWorkspace('customer')}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-              workspace === 'customer'
-                ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
-                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Cloud className="h-3.5 w-3.5" /> Customer Demo (CloudStore)
-          </button>
-          <button
-            onClick={() => setWorkspace('eval')}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-              workspace === 'eval'
-                ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
-                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <FlaskConical className="h-3.5 w-3.5" /> Evaluation &amp; Audit
-          </button>
-          <button
-            onClick={() => setWorkspace('simulation')}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-              workspace === 'simulation'
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" /> Simulation Sandbox
-          </button>
-        </div>
-
-        {workspace === 'live_lab' && (
-          <LiveLabPanel
-            liveLab={snapshot?.live_lab}
-            operatorAuthConfigured={Boolean(snapshot?.operator_auth_configured)}
-          />
-        )}
-        {workspace === 'replay' && <IncidentTimeMachine />}
-        {workspace === 'trust' && <TrustCenterPanel />}
-        {workspace === 'customer' && <CustomerStorefront />}
-        {workspace === 'eval' && (
-          <EvalAndAuditTab
-            auditLogs={snapshot?.audit_logs ?? []}
-            memory={snapshot?.memory ?? []}
-            onRunEval={runEval}
-          />
-        )}
-        {workspace === 'simulation' && (
-          <>
-            {/* Simulation Sandbox KPI Bar */}
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                <div className="text-[11px] text-slate-400 uppercase">Simulated Cluster Health</div>
-                <div className="mt-1 text-xl font-bold text-emerald-400">
-                  {healthyCount}/{services.length}{' '}
-                  <span className="text-xs font-normal text-slate-400">healthy</span>
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                <div className="text-[11px] text-slate-400 uppercase">Simulated Avg MTTR</div>
-                <div className="mt-1 font-mono text-xl font-bold text-cyan-400">
-                  {snapshot?.analytics.mttr_seconds ?? 0}s
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                <div className="text-[11px] text-slate-400 uppercase">Auto-Healed / Approved</div>
-                <div className="mt-1 font-mono text-xl font-bold text-slate-100">
-                  {snapshot?.analytics.auto_healed_count ?? 0}{' '}
-                  <span className="text-sm text-slate-500">/</span>{' '}
-                  {snapshot?.analytics.human_approved_count ?? 0}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                <div className="text-[11px] text-slate-400 uppercase">Est. Downtime Saved</div>
-                <div className="mt-1 font-mono text-xl font-bold text-indigo-400">
-                  {snapshot?.analytics.estimated_downtime_prevented_min ?? 0}m
-                </div>
-              </div>
-              <div className="col-span-2 rounded-xl border border-slate-800 bg-slate-900/70 p-3 sm:col-span-1">
-                <div className="text-[11px] text-slate-400 uppercase">Est. SLA Benchmark</div>
-                <div className="mt-1 font-mono text-xl font-bold text-emerald-400">
-                  ${(snapshot?.analytics.estimated_sla_saved_usd ?? 0).toLocaleString()}
-                </div>
-              </div>
-            </section>
-
-            {/* Simulation Sandbox Chaos Lab */}
-            <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Workspace Canvas */}
+        <main className="flex-1 p-4 sm:p-5">
+          {theaterMode ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2DD4BF]/30 bg-[#101722] px-4 py-2.5 text-xs">
                 <div className="flex items-center gap-2">
-                  <Flame className="h-4 w-4 text-orange-400" />
-                  <span className="text-xs font-semibold tracking-wide text-slate-200 uppercase">
-                    Simulation Sandbox Chaos Lab
-                  </span>
-                  <span className="hidden text-xs text-slate-400 sm:inline">
-                    — Inject synthetic faults into simulated services to test autonomous workflows
+                  <Columns2 className="h-4 w-4 text-[#2DD4BF]" />
+                  <span className="font-semibold text-[#F0F6FC]">
+                    Demonstration Theater — Split Operator &amp; Customer View
                   </span>
                 </div>
-                <button
-                  onClick={resetCluster}
-                  className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
-                >
-                  <RefreshCw className="h-3 w-3" /> Reset All Healthy
-                </button>
+                <span className="text-[#94A3B8]">
+                  Left: Real Live Lab Telemetry · Right: CloudStore Synthetic Storefront
+                </span>
               </div>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                {CHAOS_BUTTONS.map((btn) => (
-                  <button
-                    key={btn.id}
-                    onClick={() => injectChaos(btn.id)}
-                    className={`rounded-lg border border-slate-700/80 bg-slate-950/80 px-3 py-1.5 text-xs font-medium text-slate-300 transition ${btn.color}`}
-                  >
-                    + {btn.label}
-                  </button>
-                ))}
-              </div>
-            </section>
 
-            {/* Predictive Failure Warnings */}
-            {snapshot && snapshot.predictive_warnings.length > 0 && (
-              <section className="rounded-xl border border-amber-500/40 bg-amber-950/20 px-4 py-2.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
-                  <AlertOctagon className="h-4 w-4 shrink-0" />
-                  <span>Predictive Failure Early Warning (Simulation):</span>
-                  <span className="font-normal text-amber-200">
-                    {snapshot.predictive_warnings[0].message}
-                  </span>
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                <div className="xl:col-span-7">
+                  <LiveLabPanel
+                    liveLab={liveLab}
+                    operatorAuthConfigured={Boolean(snapshot?.operator_auth_configured)}
+                    operatorToken={operatorToken}
+                    onTokenChange={handleTokenChange}
+                    compactTheater
+                  />
                 </div>
-              </section>
-            )}
+                <div className="xl:col-span-5">
+                  <CustomerStorefront compact />
+                </div>
+              </div>
 
-            {/* Main Operations Grid */}
-            <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <div className="space-y-4 lg:col-span-7">
-                <TopologyGraph
-                  services={services}
-                  selectedServiceId={selectedServiceId}
-                  onSelectService={setSelectedServiceId}
-                  blastRadius={blastRadius}
+              {/* Connected Recovery Timeline & Independent Verification Strip */}
+              <div className="rounded-xl border border-[#273444] bg-[#101722] p-4 space-y-3">
+                <RecoveryLifecycleTimeline
+                  incident={liveLab?.active_incident ?? liveLab?.incidents?.[0] ?? null}
+                  compact
                 />
-                <MetricsChart service={selectedService} />
-
-                {/* Simulated Structured Logs */}
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-                  <div className="mb-2.5 flex items-center justify-between">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-                      <Terminal className="h-4 w-4 text-cyan-400" />
-                      Simulated Telemetry &amp; Log Stream
-                    </h3>
-                    <select
-                      value={logFilterService}
-                      onChange={(e) => setLogFilterService(e.target.value)}
-                      className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300"
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#273444] pt-2.5 text-sm">
+                  <div className="flex items-center gap-2">
+                    <Activity className="h-4 w-4 text-[#46C98A]" />
+                    <span className="font-semibold text-[#F0F6FC]">Verification:</span>
+                    <span className="text-xs text-[#94A3B8]">
+                      {latestVerifiedRecovery
+                        ? `${latestVerifiedRecovery.verified ? 'VERIFIED RESOLVED' : 'FAILED / PENDING'} — ${latestVerifiedRecovery.consecutive_passed}/${latestVerifiedRecovery.consecutive_required} probes (${latestVerifiedRecovery.summary})`
+                        : 'Awaiting post-recovery independent verification in this session.'}
+                    </span>
+                  </div>
+                  {liveLab?.recovery?.metrics?.mean_time_to_verified_recovery_ms != null && (
+                    <span
+                      title={`Exact: ${formatDurationExact(liveLab.recovery.metrics.mean_time_to_verified_recovery_ms)}`}
+                      className="font-mono text-sm font-bold text-[#2DD4BF]"
                     >
-                      <option value="all">All Services</option>
-                      {services.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.id}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="max-h-52 space-y-1 overflow-y-auto font-mono text-[11px]">
-                    {filteredLogs.slice(0, 25).map((log) => (
-                      <div
-                        key={log.id}
-                        className="flex items-start gap-2 rounded bg-slate-950/70 px-2 py-1"
-                      >
-                        <span className="shrink-0 text-slate-500">
-                          {new Date(log.timestamp).toLocaleTimeString()}
-                        </span>
-                        <span
-                          className={`shrink-0 rounded px-1 font-semibold ${
-                            log.level === 'CRITICAL'
-                              ? 'bg-rose-500/20 text-rose-400'
-                              : log.level === 'ERROR'
-                                ? 'bg-red-500/15 text-red-400'
-                                : log.level === 'WARN'
-                                  ? 'bg-amber-500/15 text-amber-400'
-                                  : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          {log.level}
-                        </span>
-                        <span className="shrink-0 text-cyan-400">{log.service_id}</span>
-                        <span className="text-slate-300 break-all">{log.message}</span>
-                      </div>
-                    ))}
-                  </div>
+                      Session Mean:{' '}
+                      {formatDurationHuman(
+                        liveLab.recovery.metrics.mean_time_to_verified_recovery_ms
+                      )}
+                    </span>
+                  )}
                 </div>
               </div>
-
-              <div className="lg:col-span-5">
-                <IncidentPanel
-                  incidents={snapshot?.incidents ?? []}
-                  selectedIncidentId={selectedIncidentId}
-                  onSelectIncident={setSelectedIncidentId}
-                  onApprove={approveIncident}
-                  onReject={rejectIncident}
+            </div>
+          ) : (
+            <>
+              {workspace === 'overview' && (
+                <OverviewWorkspace
+                  liveLab={liveLab}
+                  analytics={snapshot?.analytics}
+                  geminiConfigured={geminiConfigured}
+                  geminiModel={geminiModel}
+                  onOpenLiveOps={() => setWorkspace('live_lab')}
+                  onOpenTimeMachine={() => setWorkspace('replay')}
                 />
-              </div>
-            </section>
-          </>
-        )}
+              )}
 
-        <footer className="flex items-center justify-between border-t border-slate-900 pt-3 pb-6 text-xs text-slate-500">
-          <span className="flex items-center gap-1.5">
-            <Activity className="h-3.5 w-3.5 text-cyan-500" />
-            TRIVORA 2026 — Project Sentinel AI
-          </span>
-          <span>FastAPI · React · TypeScript · Tailwind · Google Gemini</span>
-        </footer>
-      </main>
+              {workspace === 'live_lab' && (
+                <LiveLabPanel
+                  liveLab={liveLab}
+                  operatorAuthConfigured={Boolean(snapshot?.operator_auth_configured)}
+                  operatorToken={operatorToken}
+                  onTokenChange={handleTokenChange}
+                />
+              )}
+
+              {workspace === 'replay' && <IncidentTimeMachine />}
+              {workspace === 'trust' && <TrustCenterPanel />}
+
+              {workspace === 'eval' && snapshot && (
+                <EvalAndAuditTab
+                  auditLogs={snapshot.audit_logs}
+                  memory={snapshot.memory}
+                  onRunEval={runEval}
+                />
+              )}
+
+              {workspace === 'customer' && <CustomerStorefront />}
+
+              {workspace === 'simulation' && snapshot && (
+                <div className="space-y-4">
+                  {/* Clear Synthetic Telemetry Banner */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5AA57]/40 bg-[#101722] p-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Zap className="h-4 w-4 text-[#E5AA57]" />
+                        <h2 className="text-sm font-bold tracking-wide text-[#F0F6FC] uppercase">
+                          Simulation Sandbox — Synthetic Telemetry
+                        </h2>
+                        <span className="rounded-full border border-[#E5AA57]/40 bg-[#E5AA57]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#E5AA57] uppercase">
+                          Synthetic · Non-Live
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[#94A3B8]">
+                        In-memory chaos engineering simulator (6 synthetic microservices) for
+                        reproducible scenario testing. Separate from Live Infrastructure Lab.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={toggleSimMode}
+                        className="rounded-lg border border-[#273444] bg-[#141D2B] px-3 py-1.5 text-xs font-semibold text-[#F0F6FC] hover:border-[#2DD4BF]/50"
+                      >
+                        Sim Mode: {snapshot.analytics.operation_mode.toUpperCase()}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetCluster}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#273444] bg-[#141D2B] px-3 py-1.5 text-xs font-semibold text-[#F0F6FC] hover:border-[#46C98A]/50"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" /> Reset Sim Cluster
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Chaos Fault Injection Controls */}
+                  <div className="rounded-xl border border-[#273444] bg-[#101722] p-4">
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#F0F6FC]">
+                        <Flame className="h-4 w-4 text-[#E5AA57]" /> Inject Synthetic Chaos Fault
+                      </div>
+                      <span className="font-mono text-xs text-[#94A3B8]">
+                        Healthy Sim Services: {healthyCount}/{services.length}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {CHAOS_BUTTONS.map((btn) => (
+                        <button
+                          key={btn.id}
+                          type="button"
+                          onClick={() => injectChaos(btn.id)}
+                          className={`rounded-lg border border-[#273444] bg-[#0B1018] px-3 py-1.5 text-xs font-medium text-[#F0F6FC] transition-colors ${btn.color}`}
+                        >
+                          {btn.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Topology + Incident Panel */}
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                    <div className="lg:col-span-7 space-y-4">
+                      <TopologyGraph
+                        services={services}
+                        selectedServiceId={selectedServiceId}
+                        onSelectService={setSelectedServiceId}
+                        blastRadius={blastRadius}
+                      />
+                      {selectedService && <MetricsChart service={selectedService} />}
+                    </div>
+                    <div className="lg:col-span-5">
+                      <IncidentPanel
+                        incidents={snapshot.incidents}
+                        selectedIncidentId={activeIncident?.id ?? null}
+                        onSelectIncident={setSelectedIncidentId}
+                        onApprove={approveIncident}
+                        onReject={rejectIncident}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Synthetic Log Stream */}
+                  <div className="rounded-xl border border-[#273444] bg-[#101722] p-4">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#F0F6FC]">
+                        <Terminal className="h-4 w-4 text-[#2DD4BF]" /> Synthetic Service Logs
+                      </div>
+                      <select
+                        aria-label="Filter synthetic logs by service"
+                        value={logFilterService}
+                        onChange={(e) => setLogFilterService(e.target.value)}
+                        className="rounded-lg border border-[#273444] bg-[#0B1018] px-2.5 py-1 text-xs text-[#F0F6FC]"
+                      >
+                        <option value="all">All Sim Services</option>
+                        {services.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="max-h-52 overflow-y-auto space-y-1 font-mono text-[11px]">
+                      {filteredLogs.slice(0, 30).map((l, idx) => (
+                        <div
+                          key={`${l.timestamp}-${idx}`}
+                          className="flex items-start gap-2 rounded bg-[#0B1018] px-2.5 py-1"
+                        >
+                          <span className="text-[#64748B] shrink-0">
+                            {new Date(l.timestamp).toLocaleTimeString()}
+                          </span>
+                          <span className="text-[#2DD4BF] shrink-0">[{l.service_id}]</span>
+                          <span
+                            className={
+                              l.level === 'ERROR'
+                                ? 'text-[#F07178]'
+                                : l.level === 'WARN'
+                                  ? 'text-[#E5AA57]'
+                                  : 'text-[#94A3B8]'
+                            }
+                          >
+                            {l.message}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

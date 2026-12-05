@@ -37,7 +37,7 @@ export const TopologyGraph: React.FC<Props> = ({
       <div className="mb-3 flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold tracking-wide text-slate-200 uppercase">
-            Live Service Dependency Map
+            Simulated Service Dependency Map
           </h2>
           <p className="text-xs text-slate-400">
             Click any node to inspect telemetry, logs, and blast radius

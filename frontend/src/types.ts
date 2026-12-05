@@ -201,6 +201,7 @@ export interface LiveLabTransaction {
   amount_usd: number;
   body: Record<string, unknown>;
   error_class: string;
+  tx_kind?: string;
 }
 
 export interface LiveLabVerification {
@@ -308,6 +309,7 @@ export interface LiveLabIncident {
     created_at: string;
   } | null;
   stage_timings_ms?: Record<string, number>;
+  verification_result?: LiveLabVerification | null;
   timeline: Array<{ timestamp: string; actor: string; phase: string; message: string }>;
 }
 
