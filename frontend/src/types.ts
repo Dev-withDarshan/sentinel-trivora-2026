@@ -292,6 +292,22 @@ export interface LiveLabIncident {
   } | null;
   investigation_status?: string;
   investigation?: LiveInvestigationResult | null;
+  lifecycle_state?: string;
+  recovery_attempts?: number;
+  policy_decision?: {
+    decision_id: string;
+    status: string;
+    explanation: string;
+    checks: Array<{ rule: string; passed: boolean; detail: string }>;
+  } | null;
+  pending_approval?: {
+    approval_id: string;
+    status: string;
+    action: string;
+    target: string;
+    created_at: string;
+  } | null;
+  stage_timings_ms?: Record<string, number>;
   timeline: Array<{ timestamp: string; actor: string; phase: string; message: string }>;
 }
 
@@ -320,6 +336,22 @@ export interface LiveLabSnapshot {
     mean_time_to_detect_ms: number | null;
     total_incidents: number;
     resolved_incidents: number;
+  };
+  recovery?: {
+    mode: 'observe' | 'copilot' | 'autonomous';
+    emergency_stop: boolean;
+    circuit_breaker_open: boolean;
+    consecutive_recovery_failures: number;
+    service_busy: boolean;
+    metrics: {
+      auto_recovery_success: number;
+      auto_recovery_failed: number;
+      manual_recovery_success: number;
+      manual_recovery_failed: number;
+      blocked_recommendations: number;
+      human_interventions: number;
+      mean_time_to_verified_recovery_ms: number | null;
+    };
   };
 }
 

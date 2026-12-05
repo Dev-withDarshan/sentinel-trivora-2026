@@ -7,7 +7,7 @@ import time
 from typing import Any
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from .evidence_contract import EvidenceRecord, EvidenceSnapshot, sanitize_untrusted_text
 from .live_investigation_schema import LiveInvestigationResult
@@ -50,6 +50,7 @@ class LiveIncident(BaseModel):
     observed_symptoms: list[str] = Field(default_factory=list)
     related_dependencies: list[str] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)
+    known_evidence_ids: set[str] = Field(default_factory=set)
     customer_impact: str
     duplicate_alerts_suppressed: int = 0
     recovery_verification_status: str = "not_started"
@@ -58,7 +59,14 @@ class LiveIncident(BaseModel):
     investigation_status: str = "not_started"  # "not_started" | "investigating" | "completed"
     investigation: LiveInvestigationResult | None = None
     last_evidence_hash: str | None = None
+    lifecycle_state: str = "DETECTED"
+    recovery_attempts: int = 0
+    policy_decision: dict[str, Any] | None = None
+    pending_approval: dict[str, Any] | None = None
+    stage_timings_ms: dict[str, float] = Field(default_factory=dict)
     timeline: list[dict[str, Any]] = Field(default_factory=list)
+    _fault_mono: float | None = PrivateAttr(default=None)
+    _detected_mono: float | None = PrivateAttr(default=None)
 
 
 class LiveAnomalyDetector:
@@ -469,6 +477,7 @@ class LiveAnomalyDetector:
             )
             active_inc.evidence_snapshot = snap
             active_inc.evidence_ids = ev_ids
+            active_inc.known_evidence_ids.update(ev_ids)
             active_inc.causal_graph = self._build_causal_graph(suspected, probes, recent_txs, ev_ids)
             if recent_tx_failed:
                 active_inc.customer_impact = "Order creation failing (HTTP 502/504 due to downstream Payment Worker failure)"
@@ -478,8 +487,10 @@ class LiveAnomalyDetector:
         inc_id = f"LIVE-INC-{uuid.uuid4().hex[:6].upper()}"
         first_fail_ts = probes.get(suspected, {}).get("timestamp", now)
         delay_ms = None
-        if self._experimental_fault_mono is not None:
-            delay_ms = round((time.monotonic() - self._experimental_fault_mono) * 1000.0, 2)
+        fault_mono = self._experimental_fault_mono
+        det_mono = time.monotonic()
+        if fault_mono is not None:
+            delay_ms = round((det_mono - fault_mono) * 1000.0, 2)
             self.detection_delays_ms.append(delay_ms)
             self._experimental_fault_mono = None
 
@@ -502,6 +513,7 @@ class LiveAnomalyDetector:
             observed_symptoms=symptoms,
             related_dependencies=LIVE_DEPENDENCY_GRAPH.get("demo-order-api", []),
             evidence_ids=ev_ids,
+            known_evidence_ids=set(ev_ids),
             customer_impact=(
                 "Order creation failing (downstream Payment Worker unavailable)"
                 if recent_tx_failed or suspected == "demo-payment-worker"
@@ -509,6 +521,10 @@ class LiveAnomalyDetector:
             ),
             causal_graph=causal_graph,
             evidence_snapshot=snap,
+            lifecycle_state="DETECTED",
+            stage_timings_ms=(
+                {"fault_to_detection_ms": delay_ms} if delay_ms is not None else {}
+            ),
             timeline=[
                 {
                     "timestamp": now,
@@ -518,6 +534,8 @@ class LiveAnomalyDetector:
                 }
             ],
         )
+        inc._fault_mono = fault_mono
+        inc._detected_mono = det_mono
         self.incidents[inc_id] = inc
         return inc
 

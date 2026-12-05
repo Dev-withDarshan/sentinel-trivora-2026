@@ -15,6 +15,7 @@ from .evaluator import run_evaluation_suite
 from .healer import SelfHealingOrchestrator
 from .live_evaluator import run_independent_live_evaluation
 from .live_monitor import LiveLabMonitor
+from .live_recovery import LiveOperatingMode
 from .live_supervisor import PortInUseError, ProcessSupervisor
 from .models import ChaosType
 
@@ -153,6 +154,19 @@ class LiveOrderRequest(BaseModel):
 class LiveEvalRequest(BaseModel):
     use_gemini: bool = False
     max_cases: int | None = None
+
+
+class LiveModeRequest(BaseModel):
+    mode: LiveOperatingMode
+    confirm_autonomous: bool = False
+
+
+class EmergencyStopRequest(BaseModel):
+    active: bool
+
+
+class LiveApproveRequest(BaseModel):
+    approval_id: str | None = None
 
 
 @app.get("/api/health")
@@ -312,26 +326,88 @@ async def stop_payment_worker_chaos():
 
 @app.post("/api/live-lab/recover/restart-payment", dependencies=[Depends(require_operator_token)])
 async def recover_payment_worker():
-    live_monitor.detector.mark_recovering(
-        "Authorized manual restart of demo-payment-worker initiated."
+    active_inc = next(
+        (
+            i
+            for i in reversed(list(live_monitor.detector.incidents.values()))
+            if i.status in ("open", "reopened", "recovering")
+        ),
+        None,
     )
-    restart_res = await live_supervisor.restart_service("demo-payment-worker")
-    # Wait briefly for worker socket before starting independent verification probes
-    await asyncio.sleep(0.8)
-    verification = await live_monitor.verify_recovery(consecutive_required=3, timeout_seconds=15.0)
-    orchestrator.memory.add_audit(
-        actor="operator",
-        action="live_lab_restart_payment_worker",
-        target="demo-payment-worker",
-        outcome="verified" if verification["verified"] else "verification_failed",
-        details=verification["summary"],
-    )
+    try:
+        res = await live_monitor.recovery.execute_guarded_recovery(
+            monitor=live_monitor,
+            inc=active_inc,
+            actor="operator-manual",
+            is_autonomous=False,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
     await _broadcast_snapshot()
     return {
-        "restart_result": restart_res,
-        "verification": verification,
+        "restart_result": res.get("restart_result"),
+        "verification": res.get("verification"),
+        "action_id": res.get("action_id"),
         "live_lab": live_monitor.get_snapshot(),
     }
+
+
+@app.post("/api/live-lab/mode", dependencies=[Depends(require_operator_token)])
+async def set_live_lab_mode(req: LiveModeRequest):
+    try:
+        live_monitor.recovery.set_mode(req.mode, confirm_autonomous=req.confirm_autonomous)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await _broadcast_snapshot()
+    return {"recovery": live_monitor.recovery.get_status_snapshot()}
+
+
+@app.post("/api/live-lab/emergency-stop", dependencies=[Depends(require_operator_token)])
+async def set_emergency_stop(req: EmergencyStopRequest):
+    live_monitor.recovery.set_emergency_stop(req.active)
+    await _broadcast_snapshot()
+    return {"recovery": live_monitor.recovery.get_status_snapshot()}
+
+
+@app.post("/api/live-lab/circuit-breaker/reset", dependencies=[Depends(require_operator_token)])
+async def reset_circuit_breaker():
+    live_monitor.recovery.policy.reset_circuit_breaker()
+    orchestrator.memory.add_audit(
+        actor="operator",
+        action="live_lab_reset_circuit_breaker",
+        target="live-recovery-orchestrator",
+        outcome="reset",
+        details="Operator reset recovery circuit breaker.",
+    )
+    await _broadcast_snapshot()
+    return {"recovery": live_monitor.recovery.get_status_snapshot()}
+
+
+@app.post("/api/live-lab/incidents/{incident_id}/approve", dependencies=[Depends(require_operator_token)])
+async def approve_live_incident(incident_id: str, req: LiveApproveRequest | None = None):
+    try:
+        res = await live_monitor.recovery.approve_pending(
+            live_monitor,
+            incident_id=incident_id,
+            approval_id=req.approval_id if req else None,
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Live incident not found")
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    await _broadcast_snapshot()
+    return {"approval_execution": res, "live_lab": live_monitor.get_snapshot()}
+
+
+@app.post("/api/live-lab/incidents/{incident_id}/reject", dependencies=[Depends(require_operator_token)])
+async def reject_live_incident(incident_id: str):
+    try:
+        inc = live_monitor.recovery.reject_pending(live_monitor, incident_id=incident_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Live incident not found")
+    await _broadcast_snapshot()
+    return {"incident": inc.model_dump(), "live_lab": live_monitor.get_snapshot()}
 
 
 @app.get("/api/live-lab/incidents")

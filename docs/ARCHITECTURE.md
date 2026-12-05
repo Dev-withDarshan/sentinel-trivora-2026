@@ -37,3 +37,18 @@ SafetyPolicyEngine (Independent Guardrails: Risk Tier, Cooldown, Max Retries)
 
 - **Single-Container Cloud Run (`Dockerfile`)**: Multi-stage build compiles the React/Vite bundle into `frontend/dist` and serves both the FastAPI REST/WebSocket API and static UI from one `uvicorn` process on port `8080`.
 - **Cost Efficiency**: Configured with `--min-instances 0`, `--max-instances 3`, `512Mi` RAM, and `1 vCPU`, keeping idle cost at `$0` while scaling automatically during demos or traffic bursts.
+
+## 4. Phase 06 — Guarded Autonomous Live Recovery (`live_recovery.py`)
+
+```
+LiveAnomalyDetector (DETECTED)
+        │
+        ▼
+LiveInvestigationService (Gemini / Deterministic Fallback + Evidence Validator)
+        │
+        ▼
+LiveSafetyPolicyEngine (Independent 13+ Rule Check: Mode, E-Stop, Circuit Breaker, Fresh Probe, Cooldown)
+        ├── OBSERVE  ──► BLOCKED (Monitoring & investigation only)
+        ├── COPILOT  ──► AWAITING_APPROVAL (Bound to incident + investigation + evidence_hash + TTL)
+        └── AUTONOMOUS ► EXECUTING (ProcessSupervisor.restart_service) ──► VERIFYING (3/3 HTTP+Txns) ──► RESOLVED / ESCALATED
+```

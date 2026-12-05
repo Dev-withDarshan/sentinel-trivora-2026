@@ -26,13 +26,14 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<string | null>(null);
+  const [confirmAutoModal, setConfirmAutoModal] = useState(false);
 
   const handleTokenChange = (val: string) => {
     setOperatorToken(val);
     sessionStorage.setItem('sentinel_operator_token', val);
   };
 
-  const callControl = async (path: string, label: string) => {
+  const callControl = async (path: string, label: string, body?: Record<string, unknown>) => {
     const trimmed = operatorToken.trim();
     if (!trimmed) {
       setActionError(
@@ -49,6 +50,7 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
           'Content-Type': 'application/json',
           'X-Operator-Token': trimmed,
         },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -88,6 +90,9 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
   const services = liveLab?.services ?? [];
   const txCounts = liveLab?.transaction_counts ?? { success: 0, failed: 0 };
   const verification = liveLab?.last_verification ?? null;
+  const recovery = liveLab?.recovery;
+  const currentMode = recovery?.mode ?? 'observe';
+  const recoveryBusy = busy !== null || Boolean(recovery?.service_busy);
 
   return (
     <div className="space-y-4">
@@ -101,8 +106,18 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
                 Live Infrastructure Lab — Measured Telemetry
               </h2>
               <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-amber-300 uppercase">
-                Manual Recovery Mode
+                Mode: {currentMode.toUpperCase()}
               </span>
+              {recovery?.emergency_stop && (
+                <span className="rounded bg-rose-600/30 px-2 py-0.5 text-[10px] font-bold text-rose-200 uppercase">
+                  Emergency Stop Active (Automation Disabled)
+                </span>
+              )}
+              {recovery?.circuit_breaker_open && (
+                <span className="rounded bg-orange-600/30 px-2 py-0.5 text-[10px] font-bold text-orange-200 uppercase">
+                  Circuit Breaker Open
+                </span>
+              )}
               {liveLab?.telemetry_stale && (
                 <span className="rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-300 uppercase">
                   Stale Telemetry
@@ -162,6 +177,97 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
         {actionError && (
           <div className="mt-2 rounded border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs text-rose-300">
             {actionError}
+          </div>
+        )}
+
+        {/* Phase 06: Live Recovery Control Bar */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="mr-1 font-semibold text-slate-400">Recovery Mode:</span>
+            {(['observe', 'copilot', 'autonomous'] as const).map((m) => (
+              <button
+                key={m}
+                disabled={recoveryBusy}
+                onClick={() => {
+                  if (m === 'autonomous') {
+                    setConfirmAutoModal(true);
+                  } else {
+                    setConfirmAutoModal(false);
+                    callControl('/api/live-lab/mode', `mode-${m}`, {
+                      mode: m,
+                      confirm_autonomous: false,
+                    });
+                  }
+                }}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold uppercase transition ${
+                  currentMode === m
+                    ? m === 'autonomous'
+                      ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300'
+                      : m === 'copilot'
+                        ? 'border-cyan-500/60 bg-cyan-500/20 text-cyan-300'
+                        : 'border-amber-500/60 bg-amber-500/20 text-amber-300'
+                    : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {recovery?.circuit_breaker_open && (
+              <button
+                disabled={recoveryBusy}
+                onClick={() => callControl('/api/live-lab/circuit-breaker/reset', 'cb-reset')}
+                className="rounded-lg border border-orange-500/40 bg-orange-500/15 px-2.5 py-1 text-xs font-semibold text-orange-300 hover:bg-orange-500/25"
+              >
+                Reset Circuit Breaker
+              </button>
+            )}
+            <button
+              disabled={busy !== null}
+              onClick={() =>
+                callControl('/api/live-lab/emergency-stop', 'estop', {
+                  active: !recovery?.emergency_stop,
+                })
+              }
+              className={`rounded-lg border px-3 py-1 text-xs font-bold uppercase transition ${
+                recovery?.emergency_stop
+                  ? 'border-emerald-500/50 bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30'
+                  : 'border-rose-500/60 bg-rose-600/25 text-rose-200 hover:bg-rose-600/40'
+              }`}
+            >
+              {recovery?.emergency_stop ? 'Clear Emergency Stop' : 'Emergency Stop'}
+            </button>
+          </div>
+        </div>
+
+        {confirmAutoModal && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-2.5 text-xs">
+            <span className="text-emerald-200">
+              Confirm Autonomous Mode: allow validated Gemini recommendations to auto-restart{' '}
+              <code>demo-payment-worker</code> when all safety policy checks pass?
+            </span>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setConfirmAutoModal(false);
+                  callControl('/api/live-lab/mode', 'mode-auto', {
+                    mode: 'autonomous',
+                    confirm_autonomous: true,
+                  });
+                }}
+                className="rounded bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500"
+              >
+                Confirm Enable
+              </button>
+              <button
+                onClick={() => setConfirmAutoModal(false)}
+                className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -320,13 +426,13 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
               </button>
               <button
                 onClick={() => callControl('/api/live-lab/recover/restart-payment', 'recover')}
-                disabled={busy !== null}
+                disabled={recoveryBusy}
                 className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
               >
                 <RotateCw className="h-3.5 w-3.5" />
-                {busy === 'recover'
+                {recoveryBusy
                   ? 'Restarting & Verifying...'
-                  : 'Restart Payment Worker & Verify'}
+                  : 'Manual Restart Payment Worker & Verify'}
               </button>
             </div>
 
@@ -376,8 +482,8 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="font-mono text-xs font-bold text-amber-300">{inc.id}</span>
-                        <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-200 uppercase">
-                          {inc.status}
+                        <span className="ml-2 rounded bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-300 uppercase">
+                          {inc.lifecycle_state ?? inc.status}
                         </span>
                         <span className="ml-2 text-xs text-slate-400">
                           Suppressed duplicates: {inc.duplicate_alerts_suppressed}
@@ -523,7 +629,7 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
 
                         <div className="rounded border border-slate-800 bg-slate-950/80 p-2 text-[11px]">
                           <div className="font-semibold text-emerald-300">
-                            Recommended Action (Manual Review): {inc.investigation.proposed_recovery_action} →{' '}
+                            Recommended Action: {inc.investigation.proposed_recovery_action} →{' '}
                             {inc.investigation.recovery_target}
                           </div>
                           <div className="text-slate-400">
@@ -531,6 +637,108 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
                             review: {inc.investigation.human_review_recommended ? 'Recommended' : 'Optional'}
                           </div>
                         </div>
+                      </div>
+                    )}
+
+                    {/* Phase 06: Independent Safety Policy Decision & Copilot Approval */}
+                    {inc.policy_decision && (
+                      <div className="mt-2 space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/80 p-2.5 text-[11px]">
+                        <div className="flex items-center justify-between font-semibold">
+                          <span className="text-slate-200">
+                            Safety Policy ({inc.policy_decision.decision_id}):{' '}
+                            <span
+                              className={
+                                inc.policy_decision.status === 'allow'
+                                  ? 'text-emerald-400'
+                                  : inc.policy_decision.status === 'approval_required'
+                                    ? 'text-cyan-300'
+                                    : 'text-rose-400'
+                              }
+                            >
+                              {inc.policy_decision.status.toUpperCase()}
+                            </span>
+                          </span>
+                        </div>
+                        <div className="text-slate-400">{inc.policy_decision.explanation}</div>
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {inc.policy_decision.checks.map((c, idx) => (
+                            <span
+                              key={idx}
+                              title={c.detail}
+                              className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] ${
+                                c.passed
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-rose-500/20 text-rose-300'
+                              }`}
+                            >
+                              {c.passed ? '✓' : '✗'} {c.rule}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {inc.pending_approval && inc.pending_approval.status === 'pending' && (
+                      <div className="mt-2 rounded-lg border border-cyan-500/40 bg-cyan-950/25 p-2.5 text-xs space-y-2">
+                        <div className="font-semibold text-cyan-200">
+                          Copilot Approval Required ({inc.pending_approval.approval_id})
+                        </div>
+                        <div className="text-[11px] text-slate-300">
+                          Action: <code>{inc.pending_approval.action}</code> →{' '}
+                          <code>{inc.pending_approval.target}</code>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            disabled={recoveryBusy}
+                            onClick={() =>
+                              callControl(
+                                `/api/live-lab/incidents/${inc.id}/approve`,
+                                'approve-live',
+                                { approval_id: inc.pending_approval?.approval_id }
+                              )
+                            }
+                            className="rounded bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            Approve &amp; Execute
+                          </button>
+                          <button
+                            disabled={recoveryBusy}
+                            onClick={() =>
+                              callControl(
+                                `/api/live-lab/incidents/${inc.id}/reject`,
+                                'reject-live'
+                              )
+                            }
+                            className="rounded border border-rose-500/40 bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Stage Durations & Lifecycle Timeline */}
+                    {inc.stage_timings_ms && Object.keys(inc.stage_timings_ms).length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[10px] text-slate-400">
+                        {Object.entries(inc.stage_timings_ms).map(([k, v]) => (
+                          <span key={k} className="rounded bg-slate-950 px-1.5 py-0.5">
+                            {k}: <strong className="text-cyan-300">{v}ms</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {inc.timeline && inc.timeline.length > 0 && (
+                      <div className="mt-2 max-h-28 space-y-1 overflow-y-auto font-mono text-[10px]">
+                        {inc.timeline.map((t, i) => (
+                          <div key={i} className="flex gap-2 rounded bg-slate-950/60 px-2 py-0.5">
+                            <span className="shrink-0 text-slate-500">
+                              {new Date(t.timestamp).toLocaleTimeString()}
+                            </span>
+                            <span className="shrink-0 text-cyan-400">{t.phase}</span>
+                            <span className="text-slate-300">{t.message}</span>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </>

@@ -13,6 +13,7 @@ import httpx
 from .live_detector import LiveAnomalyDetector, LiveDetectorConfig, LiveIncident
 from .live_investigation_schema import LiveInvestigationResult
 from .live_investigator import LiveInvestigationService
+from .live_recovery import LiveRecoveryOrchestrator, RecoveryLifecycleState
 from .live_resources import get_process_resources
 from .live_supervisor import ProcessSupervisor
 from .memory import IncidentMemoryStore
@@ -41,6 +42,7 @@ class LiveLabMonitor:
         self.memory = memory_store
         self.detector = LiveAnomalyDetector(detector_config)
         self.investigator = investigator or LiveInvestigationService(memory_store=memory_store)
+        self.recovery = LiveRecoveryOrchestrator(supervisor=supervisor, memory_store=memory_store)
         self.lab_active: bool = False
         self._probe_history: dict[str, deque[dict[str, Any]]] = {
             "demo-order-api": deque(maxlen=self.OBSERVATION_WINDOW_PROBES),
@@ -86,9 +88,10 @@ class LiveLabMonitor:
         if not inc.evidence_snapshot:
             return ""
         payload = {
-            "probes": inc.evidence_snapshot.http_probes,
+            "incident_id": inc.id,
+            "suspected": inc.suspected_component,
             "errors": inc.evidence_snapshot.error_classifications,
-            "txs": inc.evidence_snapshot.transaction_outcomes,
+            "status_codes": inc.evidence_snapshot.observed_status_codes,
         }
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -99,21 +102,26 @@ class LiveLabMonitor:
         async with self._inv_semaphore:
             try:
                 snap = inc.evidence_snapshot
+                if inc._detected_mono is not None:
+                    inc.stage_timings_ms["detection_to_investigation_ms"] = round(
+                        (time.monotonic() - inc._detected_mono) * 1000.0, 2
+                    )
+                self.recovery.transition_state(
+                    inc,
+                    RecoveryLifecycleState.INVESTIGATING,
+                    "live-investigator",
+                    "Initiated evidence-grounded AI investigation.",
+                )
                 result: LiveInvestigationResult = await self.investigator.investigate_snapshot(snap)
                 # Stale result protection: do not overwrite resolved/replaced incidents
-                if inc.status not in ("open", "reopened"):
+                if inc.status not in ("open", "reopened") or inc.lifecycle_state in ("RESOLVED", "CANCELLED"):
                     return
                 inc.investigation = result
                 inc.investigation_status = "completed"
                 inc.last_evidence_hash = self._evidence_hash(inc)
-                inc.timeline.append(
-                    {
-                        "timestamp": _utc_now(),
-                        "actor": f"{result.provider}:{result.model_id}",
-                        "phase": "ai_investigation",
-                        "message": f"[{result.status}] {result.incident_summary}",
-                    }
-                )
+                if result.latency_ms is not None:
+                    inc.stage_timings_ms["investigation_ms"] = result.latency_ms
+                await self.recovery.process_investigation_result(self, inc, result)
             except asyncio.CancelledError:
                 inc.investigation_status = "not_started"
                 raise
@@ -449,4 +457,5 @@ class LiveLabMonitor:
             "incidents": incidents_list[:15],
             "active_incident": active_inc,
             "operational_metrics": self.detector.get_metrics_summary(),
+            "recovery": self.recovery.get_status_snapshot(),
         }

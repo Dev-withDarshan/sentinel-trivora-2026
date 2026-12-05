@@ -34,6 +34,13 @@
    - Built 15-case independent evaluation suite (`backend/eval_fixtures/live_eval_cases.py`, `backend/app/live_evaluator.py`): `15/15` deterministic baseline, `2/3` live Gemini smoke eval.
    - Verified: 28/28 `pytest` tests passed, clean `npm run build`, and 3/3 real Gemini outage investigation trials (`5728.73 ms`, `5703.84 ms`, `4298.94 ms`, all `gemini_validated`, `0` auto-executions, `3/3` manual recovery verifications).
 
+7. **Phase 06 — Guarded Autonomous Self-Healing Engine** *(Completed)*
+   - Built `LiveRecoveryOrchestrator`, `LiveSafetyPolicyEngine`, `LIVE_ACTION_REGISTRY`, `LiveOperatingMode` (`OBSERVE`, `COPILOT`, `AUTONOMOUS`), `Emergency Stop`, circuit breaker, and 12-state recovery lifecycle (`backend/app/live_recovery.py`).
+   - Integrated per-stage monotonic timing (`stage_timings_ms`), Copilot approval workflow (bound to `incident_id` + `investigation_id` + `evidence_hash` + TTL), and `known_evidence_ids` race-free validation.
+   - Added Live Recovery Control bar, Emergency Stop, Policy Check badges, Copilot Approval card, and Lifecycle Timeline to `LiveLabPanel.tsx`.
+   - Added `backend/benchmark_runner.py` (Task 16 benchmark foundation) and `backend/tests/test_autonomous_recovery.py`.
+   - Verified: 32/32 `pytest` tests passed, clean `npm run build`, Safety Acceptance Experiments (Observe, Copilot, Emergency Stop) passed, and 3/3 real Gemini-assisted Autonomous Recovery trials (`RESOLVED`, new PIDs `17700→27860→31316→28084`, `3/3` verification & post-recovery orders `200 OK`).
+
 ## Known Baseline Limitations
 - Target services are currently in-memory `ServiceNode` simulations rather than real processes.
 - `ai_investigator.py` fallback currently checks `svc.active_fault` directly (label leakage).

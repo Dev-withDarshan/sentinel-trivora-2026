@@ -1,0 +1,99 @@
+{
+  "pre_order_ok": true,
+  "safety_experiments": {
+    "observe_mode": {
+      "lifecycle_state": "BLOCKED",
+      "worker_alive_after_block": false
+    },
+    "copilot_mode": {
+      "initial_state": "AWAITING_APPROVAL",
+      "verified_after_approval": true
+    },
+    "emergency_stop": {
+      "enable_autonomous_status_code": 400
+    }
+  },
+  "autonomous_trials": [
+    {
+      "trial": 1,
+      "incident_id": "LIVE-INC-1C737E",
+      "orig_pid": 17700,
+      "new_pid": 27860,
+      "lifecycle_state": "RESOLVED",
+      "provider": "gemini",
+      "model_id": "gemini-3.5-flash-lite",
+      "policy_status": "allow",
+      "stage_timings_ms": {
+        "fault_to_detection_ms": 1238.46,
+        "detection_to_investigation_ms": 45.78,
+        "investigation_ms": 6985.27,
+        "policy_ms": 1003.42,
+        "execution_ms": 261.79,
+        "verification_ms": 2338.69,
+        "fault_to_resolution_ms": 12698.35
+      },
+      "post_recovery_order": {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 38.71
+      }
+    },
+    {
+      "trial": 2,
+      "incident_id": "LIVE-INC-F6EA4F",
+      "orig_pid": 27860,
+      "new_pid": 31316,
+      "lifecycle_state": "RESOLVED",
+      "provider": "gemini",
+      "model_id": "gemini-3.5-flash-lite",
+      "policy_status": "allow",
+      "stage_timings_ms": {
+        "fault_to_detection_ms": 1925.53,
+        "detection_to_investigation_ms": 0.68,
+        "investigation_ms": 6480.87,
+        "policy_ms": 1015.73,
+        "execution_ms": 268.53,
+        "verification_ms": 2865.5,
+        "fault_to_resolution_ms": 13391.75
+      },
+      "post_recovery_order": {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 27.05
+      }
+    },
+    {
+      "trial": 3,
+      "incident_id": "LIVE-INC-AE998B",
+      "orig_pid": 31316,
+      "new_pid": 28084,
+      "lifecycle_state": "RESOLVED",
+      "provider": "gemini",
+      "model_id": "gemini-3.5-flash-lite",
+      "policy_status": "allow",
+      "stage_timings_ms": {
+        "fault_to_detection_ms": 1941.82,
+        "detection_to_investigation_ms": 0.7,
+        "investigation_ms": 2695.55,
+        "policy_ms": 1009.19,
+        "execution_ms": 269.6,
+        "verification_ms": 2333.11,
+        "fault_to_resolution_ms": 9082.92
+      },
+      "post_recovery_order": {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 6.92
+      }
+    }
+  ],
+  "final_recovery_metrics": {
+    "auto_recovery_success": 3,
+    "auto_recovery_failed": 0,
+    "manual_recovery_success": 2,
+    "manual_recovery_failed": 0,
+    "blocked_recommendations": 1,
+    "human_interventions": 1,
+    "mean_time_to_verified_recovery_ms": 12219.25
+  }
+}
