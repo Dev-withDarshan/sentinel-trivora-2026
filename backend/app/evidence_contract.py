@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
+import json
 import re
 from typing import Any
+import uuid
 from pydantic import BaseModel, Field
 
 try:
@@ -101,6 +104,8 @@ class EvidenceSnapshot(BaseModel):
     """Model-independent, sanitized evidence contract for future Gemini investigation."""
 
     schema_version: str = "1.0.0"
+    snapshot_id: str = Field(default_factory=lambda: f"SNAP-{uuid.uuid4().hex[:8].upper()}")
+    content_digest: str = ""
     incident_id: str
     generated_at: str
     observation_window: dict[str, Any]
@@ -116,3 +121,16 @@ class EvidenceSnapshot(BaseModel):
     resource_measurements: list[dict[str, Any]] = Field(default_factory=list)
     missing_observations: list[str] = Field(default_factory=list)
     uncertainties: list[str] = Field(default_factory=list)
+
+    def compute_digest(self) -> str:
+        canonical = json.dumps(
+            {
+                "incident_id": self.incident_id,
+                "evidence_ids": [r.evidence_id for r in self.evidence_records],
+                "http_probes": self.http_probes,
+                "transaction_outcomes": self.transaction_outcomes,
+                "error_classifications": self.error_classifications,
+            },
+            sort_keys=True,
+        )
+        return hashlib.sha256(canonical.encode()).hexdigest()

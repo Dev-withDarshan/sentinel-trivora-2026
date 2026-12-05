@@ -140,7 +140,16 @@ class LiveGeminiProvider:
         self.model_id = (model_id or settings.gemini_model).strip()
         self._client = None
         if self.api_key and genai is not None:
-            self._client = genai.Client(api_key=self.api_key)
+            http_opts = (
+                genai_types.HttpOptions(timeout=15000)
+                if genai_types is not None and hasattr(genai_types, "HttpOptions")
+                else None
+            )
+            self._client = (
+                genai.Client(api_key=self.api_key, http_options=http_opts)
+                if http_opts is not None
+                else genai.Client(api_key=self.api_key)
+            )
 
     @property
     def is_configured(self) -> bool:
@@ -150,19 +159,30 @@ class LiveGeminiProvider:
         if self._client is None or genai_types is None:
             raise RuntimeError("Gemini API key is not configured.")
 
-        def _call() -> str:
-            resp = self._client.models.generate_content(
+        cfg = genai_types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=GeminiInvestigationOutput,
+            temperature=0.1,
+        )
+        # Prefer native async client (`client.aio`) when available so transport timeouts cancel cleanly
+        aio = getattr(self._client, "aio", None)
+        if aio is not None:
+            resp = await aio.models.generate_content(
                 model=self.model_id,
                 contents=prompt,
-                config=genai_types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=GeminiInvestigationOutput,
-                    temperature=0.1,
-                ),
+                config=cfg,
             )
-            return resp.text
+            raw_text = resp.text
+        else:
+            def _call() -> str:
+                r = self._client.models.generate_content(
+                    model=self.model_id,
+                    contents=prompt,
+                    config=cfg,
+                )
+                return r.text
+            raw_text = await asyncio.to_thread(_call)
 
-        raw_text = await asyncio.to_thread(_call)
         parsed = GeminiInvestigationOutput.model_validate_json(raw_text)
         return parsed, self.model_id
 
@@ -362,9 +382,11 @@ class LiveInvestigationService:
         self,
         snapshot: EvidenceSnapshot,
         use_gemini: bool = True,
+        recommendation_version: int = 1,
     ) -> LiveInvestigationResult:
         inv_id = f"INV-{uuid.uuid4().hex[:8].upper()}"
         created_at = _utc_now()
+        snap_digest = snapshot.content_digest or snapshot.compute_digest()
         history = retrieve_relevant_history(self.memory, snapshot, limit=2)
         prompt = build_grounded_prompt(snapshot, history)
 
@@ -401,6 +423,9 @@ class LiveInvestigationService:
                     return LiveInvestigationResult(
                         investigation_id=inv_id,
                         incident_id=snapshot.incident_id,
+                        snapshot_id=snapshot.snapshot_id,
+                        snapshot_digest=snap_digest,
+                        recommendation_version=recommendation_version,
                         provider="gemini",
                         model_id=model_id,
                         status=status,
@@ -440,6 +465,9 @@ class LiveInvestigationService:
         return LiveInvestigationResult(
             investigation_id=inv_id,
             incident_id=snapshot.incident_id,
+            snapshot_id=snapshot.snapshot_id,
+            snapshot_digest=snap_digest,
+            recommendation_version=recommendation_version,
             provider="deterministic_baseline",
             model_id="deterministic-observable-baseline-v1",
             status=status,

@@ -1,0 +1,50 @@
+{
+  "catalog_count": 4,
+  "customer_order_before": {
+    "ok": true,
+    "http_status": 200,
+    "duration_ms": 12.39
+  },
+  "customer_order_outage": {
+    "ok": false,
+    "http_status": 502,
+    "error_class": "payment_worker_unreachable",
+    "duration_ms": 1508.07
+  },
+  "autonomous_incident": {
+    "id": "LIVE-INC-EF0858",
+    "lifecycle_state": "RESOLVED",
+    "provider": "gemini",
+    "model_id": "gemini-3.5-flash-lite",
+    "policy_status": "allow",
+    "stage_timings_ms": {
+      "fault_to_detection_ms": 2343.13,
+      "detection_to_investigation_ms": 27.91,
+      "investigation_ms": 4317.01,
+      "policy_ms": 1017.3,
+      "execution_ms": 263.84,
+      "verification_ms": 2334.3,
+      "fault_to_resolution_ms": 11195.37
+    }
+  },
+  "customer_order_after": {
+    "ok": true,
+    "http_status": 200,
+    "duration_ms": 8.21
+  },
+  "replay_summary": {
+    "replay_mode": true,
+    "read_only": true,
+    "total_events": 6,
+    "event_types": [
+      "incident_detected",
+      "investigation_started",
+      "investigation_completed",
+      "safety_policy_decision",
+      "recovery_executed",
+      "independent_verification"
+    ]
+  },
+  "trust_center_audit_valid": true,
+  "audit_chain_entries": 5
+}

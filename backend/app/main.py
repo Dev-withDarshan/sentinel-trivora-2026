@@ -15,7 +15,7 @@ from .evaluator import run_evaluation_suite
 from .healer import SelfHealingOrchestrator
 from .live_evaluator import run_independent_live_evaluation
 from .live_monitor import LiveLabMonitor
-from .live_recovery import LiveOperatingMode
+from .live_recovery import LIVE_ACTION_REGISTRY, LiveOperatingMode
 from .live_supervisor import PortInUseError, ProcessSupervisor
 from .models import ChaosType
 
@@ -58,6 +58,7 @@ def _build_snapshot() -> dict:
         "predictive_warnings": [w.model_dump() for w in orchestrator.predictive_warnings],
         "analytics": orchestrator.get_analytics().model_dump(),
         "audit_logs": [a.model_dump() for a in orchestrator.memory.list_audits(limit=30)],
+        "audit_integrity": orchestrator.memory.verify_audit_chain(),
         "memory": orchestrator.memory.list_memory(limit=15),
         "live_lab": live_monitor.get_snapshot(),
         "operator_auth_configured": bool(settings.sentinel_operator_token.strip()),
@@ -167,6 +168,22 @@ class EmergencyStopRequest(BaseModel):
 
 class LiveApproveRequest(BaseModel):
     approval_id: str | None = None
+
+
+CLOUDSTORE_CATALOG = [
+    {"id": "gpu-node-standard", "name": "CloudStore GPU Compute Node", "unit_price_usd": 45.0, "spec": "1x Virtual GPU · 16 vCPU (Synthetic Demo)"},
+    {"id": "vector-db-cluster", "name": "Managed Vector DB Cluster", "unit_price_usd": 29.0, "spec": "3-Node HA Index (Synthetic Demo)"},
+    {"id": "edge-api-gateway", "name": "Global Edge API Gateway", "unit_price_usd": 15.0, "spec": "10M Synthetic Requests/mo"},
+    {"id": "serverless-worker-pack", "name": "Serverless Worker Pack", "unit_price_usd": 12.0, "spec": "100k Invocations (Synthetic Demo)"},
+]
+_CATALOG_BY_ID = {p["id"]: p for p in CLOUDSTORE_CATALOG}
+_CUSTOMER_IDEMPOTENCY: dict[str, dict] = {}
+
+
+class CustomerOrderRequest(BaseModel):
+    product_id: str
+    quantity: int = Field(default=1, ge=1, le=10)
+    idempotency_key: str | None = Field(default=None, max_length=64)
 
 
 @app.get("/api/health")
@@ -458,6 +475,103 @@ async def get_live_lab_evidence(incident_id: str):
         "causal_graph": inc.causal_graph,
         "evidence_snapshot": inc.evidence_snapshot.model_dump() if inc.evidence_snapshot else None,
     }
+
+
+# --- Phase 07: Incident Time Machine (Read-Only Replay) ---
+
+@app.get("/api/live-lab/replay/incidents")
+async def list_replay_incidents():
+    return {
+        "replay_mode": True,
+        "read_only": True,
+        "incidents": live_monitor.event_store.list_archived_incidents(limit=40),
+    }
+
+
+@app.get("/api/live-lab/replay/incidents/{incident_id}")
+async def get_replay_incident(incident_id: str):
+    replay = live_monitor.event_store.get_incident_replay(incident_id)
+    if not replay:
+        raise HTTPException(status_code=404, detail="Archived incident not found")
+    return replay
+
+
+# --- Phase 07: Recovery Trust Center & Tamper-Evident Audit ---
+
+@app.get("/api/audit/verify")
+async def verify_audit_integrity():
+    return orchestrator.memory.verify_audit_chain()
+
+
+@app.get("/api/live-lab/trust-center")
+async def get_trust_center():
+    return {
+        "recovery": live_monitor.recovery.get_status_snapshot(),
+        "action_registry": {
+            k.value: {
+                "mutating": v["mutating"],
+                "allowed_targets": sorted(v["allowed_targets"]),
+                "description": v["description"],
+            }
+            for k, v in LIVE_ACTION_REGISTRY.items()
+        },
+        "ai_provider": {
+            "configured": bool(settings.gemini_api_key.strip()),
+            "model_id": settings.gemini_model,
+            "autonomous_fallback_policy": "deny_autonomous_execution_require_human_review",
+        },
+        "audit_integrity": orchestrator.memory.verify_audit_chain(),
+        "recent_audits": [a.model_dump() for a in orchestrator.memory.list_audits(limit=25)],
+    }
+
+
+# --- Phase 07: CloudStore Customer Experience Demo (Strictly Scoped Synthetic Storefront) ---
+
+@app.get("/api/customer/catalog")
+async def get_customer_catalog():
+    return {
+        "store_name": "CloudStore",
+        "synthetic_demo": True,
+        "catalog": CLOUDSTORE_CATALOG,
+    }
+
+
+@app.get("/api/customer/state")
+async def get_customer_state():
+    snap = live_monitor.get_snapshot()
+    cust_txs = [
+        t for t in snap["recent_transactions"] if t.get("tx_kind") == "customer"
+    ]
+    return {
+        "store_name": "CloudStore",
+        "synthetic_demo": True,
+        "checkout_available": snap["transaction_availability"],
+        "customer_transaction_counts": snap["customer_transaction_counts"],
+        "recent_customer_orders": cust_txs,
+    }
+
+
+@app.post("/api/customer/orders")
+async def place_customer_order(req: CustomerOrderRequest):
+    product = _CATALOG_BY_ID.get(req.product_id)
+    if not product:
+        raise HTTPException(status_code=400, detail="Unknown catalog product_id")
+
+    if req.idempotency_key and req.idempotency_key in _CUSTOMER_IDEMPOTENCY:
+        return {**_CUSTOMER_IDEMPOTENCY[req.idempotency_key], "idempotent_replay": True}
+
+    total_usd = round(float(product["unit_price_usd"]) * req.quantity, 2)
+    tx = await live_monitor.execute_synthetic_order(
+        item=f"{product['id']} x{req.quantity}",
+        amount_usd=total_usd,
+        tx_kind="customer",
+    )
+    if req.idempotency_key:
+        if len(_CUSTOMER_IDEMPOTENCY) > 100:
+            _CUSTOMER_IDEMPOTENCY.clear()
+        _CUSTOMER_IDEMPOTENCY[req.idempotency_key] = tx
+    await _broadcast_snapshot()
+    return tx
 
 
 @app.websocket("/ws/stream")

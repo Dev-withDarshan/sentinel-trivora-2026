@@ -52,3 +52,9 @@ LiveSafetyPolicyEngine (Independent 13+ Rule Check: Mode, E-Stop, Circuit Breake
         ├── COPILOT  ──► AWAITING_APPROVAL (Bound to incident + investigation + evidence_hash + TTL)
         └── AUTONOMOUS ► EXECUTING (ProcessSupervisor.restart_service) ──► VERIFYING (3/3 HTTP+Txns) ──► RESOLVED / ESCALATED
 ```
+
+## 5. Phase 07 — Time Machine, Trust Center & CloudStore
+
+- **Incident Event Store (`backend/app/incident_events.py`)**: Persists `live_incidents_archive` and chronological `incident_events` in SQLite for read-only **Incident Time Machine** replay across restarts.
+- **Tamper-Evident Audit Chain (`backend/app/memory.py`)**: `audit_chain` table stores serialized SHA-256 hash-chained records (`seq_num`, `prev_hash`, `entry_hash`), verified via `GET /api/audit/verify`.
+- **CloudStore Customer Demo (`frontend/src/components/CustomerStorefront.tsx`)**: Strictly scoped synthetic storefront (`/api/customer/*`, also accessible standalone at `/?view=customer`) with zero operator privileges.

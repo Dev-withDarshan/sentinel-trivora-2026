@@ -40,6 +40,13 @@
    - Added Live Recovery Control bar, Emergency Stop, Policy Check badges, Copilot Approval card, and Lifecycle Timeline to `LiveLabPanel.tsx`.
    - Added `backend/benchmark_runner.py` (Task 16 benchmark foundation) and `backend/tests/test_autonomous_recovery.py`.
    - Verified: 32/32 `pytest` tests passed, clean `npm run build`, Safety Acceptance Experiments (Observe, Copilot, Emergency Stop) passed, and 3/3 real Gemini-assisted Autonomous Recovery trials (`RESOLVED`, new PIDs `17700→27860→31316→28084`, `3/3` verification & post-recovery orders `200 OK`).
+   - Checkpointed at commit `c1d239a` (`v0.5.0-autonomous`).
+8. **Phase 07 — Incident Time Machine, Trust Center & Customer Experience** *(Completed)*
+   - Strengthened exact evidence snapshot binding (`snapshot_id`, `content_digest`, `investigated_snapshots`, `recommendation_version`), native async Gemini `client.aio` + transport `HttpOptions(timeout=15000)`, and event-loop-aware HTTP client reuse.
+   - Built persistent SQLite `IncidentEventStore` (`backend/app/incident_events.py`) and read-only **Incident Time Machine** (`IncidentTimeMachine.tsx`).
+   - Built **Recovery Trust Center** (`TrustCenterPanel.tsx`) and serialized SHA-256 tamper-evident `audit_chain` (`verify_audit_chain()`).
+   - Built **CloudStore** synthetic customer storefront (`CustomerStorefront.tsx`, `/api/customer/*`, standalone `/?view=customer` view) with idempotency keys and separate customer transaction tracking.
+   - Verified: 36/36 `pytest` tests passed, clean `npm run build`, and full Phase 07 E2E demonstration (`CloudStore` order `12.39 ms` → `502` outage → Gemini autonomous recovery `RESOLVED` in `11195.37 ms` → `CloudStore` order `8.21 ms` → 6-event read-only replay → `audit_chain` valid).
 
 ## Known Baseline Limitations
 - Target services are currently in-memory `ServiceNode` simulations rather than real processes.

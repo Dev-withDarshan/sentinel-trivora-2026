@@ -3,19 +3,26 @@ import {
   Activity,
   AlertOctagon,
   Bot,
+  Cloud,
   Flame,
+  FlaskConical,
+  History,
   Layers,
   RefreshCw,
   Server,
   Shield,
+  ShieldCheck,
   Terminal,
   Zap,
 } from 'lucide-react';
+import { CustomerStorefront } from './components/CustomerStorefront';
 import { EvalAndAuditTab } from './components/EvalAndAuditTab';
 import { IncidentPanel } from './components/IncidentPanel';
+import { IncidentTimeMachine } from './components/IncidentTimeMachine';
 import { LiveLabPanel } from './components/LiveLabPanel';
 import { MetricsChart } from './components/MetricsChart';
 import { TopologyGraph } from './components/TopologyGraph';
+import { TrustCenterPanel } from './components/TrustCenterPanel';
 import type { ClusterSnapshot, EvalRunResult } from './types';
 
 const CHAOS_BUTTONS = [
@@ -27,8 +34,14 @@ const CHAOS_BUTTONS = [
 ];
 
 export default function App() {
+  const isCustomerStandalone =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('view') === 'customer';
+
   const [snapshot, setSnapshot] = useState<ClusterSnapshot | null>(null);
-  const [workspace, setWorkspace] = useState<'simulation' | 'live_lab'>('live_lab');
+  const [workspace, setWorkspace] = useState<
+    'live_lab' | 'replay' | 'trust' | 'customer' | 'eval' | 'simulation'
+  >('live_lab');
   const [selectedServiceId, setSelectedServiceId] = useState<string>('api-gateway');
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [logFilterService, setLogFilterService] = useState<string>('all');
@@ -138,6 +151,14 @@ export default function App() {
     logFilterService === 'all' ? true : l.service_id === logFilterService
   );
 
+  if (isCustomerStandalone) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100">
+        <CustomerStorefront standalone />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {/* Header */}
@@ -197,38 +218,87 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-4">
-        {/* Workspace Switcher: Strictly separates Real Measured Lab from Simulation Sandbox */}
+        {/* Workspace Navigation */}
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
           <button
             onClick={() => setWorkspace('live_lab')}
-            className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
               workspace === 'live_lab'
                 ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
                 : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Server className="h-3.5 w-3.5" />
-            Live Infrastructure Lab — Measured Telemetry
+            <Server className="h-3.5 w-3.5" /> Live Operations
           </button>
           <button
-            onClick={() => setWorkspace('simulation')}
-            className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
-              workspace === 'simulation'
+            onClick={() => setWorkspace('replay')}
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              workspace === 'replay'
+                ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-300'
+                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" /> Incident Replay
+          </button>
+          <button
+            onClick={() => setWorkspace('trust')}
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              workspace === 'trust'
                 ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
                 : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Layers className="h-3.5 w-3.5" />
-            Simulation Sandbox (6-Node Synthetic Topology)
+            <ShieldCheck className="h-3.5 w-3.5" /> Recovery Trust Center
+          </button>
+          <button
+            onClick={() => setWorkspace('customer')}
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              workspace === 'customer'
+                ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Cloud className="h-3.5 w-3.5" /> Customer Demo (CloudStore)
+          </button>
+          <button
+            onClick={() => setWorkspace('eval')}
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              workspace === 'eval'
+                ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
+                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <FlaskConical className="h-3.5 w-3.5" /> Evaluation &amp; Audit
+          </button>
+          <button
+            onClick={() => setWorkspace('simulation')}
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              workspace === 'simulation'
+                ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" /> Simulation Sandbox
           </button>
         </div>
 
-        {workspace === 'live_lab' ? (
+        {workspace === 'live_lab' && (
           <LiveLabPanel
             liveLab={snapshot?.live_lab}
             operatorAuthConfigured={Boolean(snapshot?.operator_auth_configured)}
           />
-        ) : (
+        )}
+        {workspace === 'replay' && <IncidentTimeMachine />}
+        {workspace === 'trust' && <TrustCenterPanel />}
+        {workspace === 'customer' && <CustomerStorefront />}
+        {workspace === 'eval' && (
+          <EvalAndAuditTab
+            auditLogs={snapshot?.audit_logs ?? []}
+            memory={snapshot?.memory ?? []}
+            onRunEval={runEval}
+          />
+        )}
+        {workspace === 'simulation' && (
           <>
             {/* Simulation Sandbox KPI Bar */}
             <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -385,15 +455,6 @@ export default function App() {
             </section>
           </>
         )}
-
-        {/* Evaluation, Memory & Audit Trail */}
-        <section>
-          <EvalAndAuditTab
-            auditLogs={snapshot?.audit_logs ?? []}
-            memory={snapshot?.memory ?? []}
-            onRunEval={runEval}
-          />
-        </section>
 
         <footer className="flex items-center justify-between border-t border-slate-900 pt-3 pb-6 text-xs text-slate-500">
           <span className="flex items-center gap-1.5">

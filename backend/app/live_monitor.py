@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 
+from .config import settings
+from .incident_events import IncidentEventStore
 from .live_detector import LiveAnomalyDetector, LiveDetectorConfig, LiveIncident
 from .live_investigation_schema import LiveInvestigationResult
 from .live_investigator import LiveInvestigationService
@@ -37,12 +39,20 @@ class LiveLabMonitor:
         detector_config: LiveDetectorConfig | None = None,
         memory_store: IncidentMemoryStore | None = None,
         investigator: LiveInvestigationService | None = None,
+        event_store: IncidentEventStore | None = None,
     ) -> None:
         self.supervisor = supervisor
         self.memory = memory_store
+        self.event_store = event_store or IncidentEventStore(
+            memory_store.db_path if memory_store else settings.sentinel_db_path
+        )
         self.detector = LiveAnomalyDetector(detector_config)
         self.investigator = investigator or LiveInvestigationService(memory_store=memory_store)
-        self.recovery = LiveRecoveryOrchestrator(supervisor=supervisor, memory_store=memory_store)
+        self.recovery = LiveRecoveryOrchestrator(
+            supervisor=supervisor,
+            memory_store=memory_store,
+            event_store=self.event_store,
+        )
         self.lab_active: bool = False
         self._probe_history: dict[str, deque[dict[str, Any]]] = {
             "demo-order-api": deque(maxlen=self.OBSERVATION_WINDOW_PROBES),
@@ -54,6 +64,7 @@ class LiveLabMonitor:
         }
         self._tx_counts = {"success": 0, "failed": 0}
         self._tx_counts_by_kind: dict[str, dict[str, int]] = {
+            "customer": {"success": 0, "failed": 0},
             "user": {"success": 0, "failed": 0},
             "synthetic_probe": {"success": 0, "failed": 0},
             "verification": {"success": 0, "failed": 0},
@@ -61,17 +72,20 @@ class LiveLabMonitor:
         self._tx_history: deque[dict[str, Any]] = deque(maxlen=25)
         self._last_verification: dict[str, Any] | None = None
         self._client: httpx.AsyncClient | None = None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
         self._inv_semaphore = asyncio.Semaphore(1)
         self._inv_tasks: dict[str, asyncio.Task[None]] = {}
         self._reinv_cooldown: dict[str, float] = {}
 
     def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
+        curr_loop = asyncio.get_running_loop()
+        if self._client is None or self._client.is_closed or self._client_loop is not curr_loop:
             self._client = httpx.AsyncClient(
                 trust_env=False,
                 timeout=httpx.Timeout(timeout=5.0, connect=1.5),
                 limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
             )
+            self._client_loop = curr_loop
         return self._client
 
     async def aclose(self) -> None:
@@ -102,6 +116,14 @@ class LiveLabMonitor:
         async with self._inv_semaphore:
             try:
                 snap = inc.evidence_snapshot
+                inc.recommendation_version += 1
+                rec_ver = inc.recommendation_version
+                # Store exact snapshot supplied to this investigation (bounded to last 3)
+                inc.investigated_snapshots[snap.snapshot_id] = snap
+                if len(inc.investigated_snapshots) > 3:
+                    oldest_key = next(iter(inc.investigated_snapshots))
+                    inc.investigated_snapshots.pop(oldest_key, None)
+
                 if inc._detected_mono is not None:
                     inc.stage_timings_ms["detection_to_investigation_ms"] = round(
                         (time.monotonic() - inc._detected_mono) * 1000.0, 2
@@ -112,7 +134,15 @@ class LiveLabMonitor:
                     "live-investigator",
                     "Initiated evidence-grounded AI investigation.",
                 )
-                result: LiveInvestigationResult = await self.investigator.investigate_snapshot(snap)
+                self.event_store.append_event(
+                    inc.id,
+                    "investigation_started",
+                    {"snapshot_id": snap.snapshot_id, "recommendation_version": rec_ver},
+                    first_observed_failure_at=inc.first_observed_failure_at,
+                )
+                result: LiveInvestigationResult = await self.investigator.investigate_snapshot(
+                    snap, recommendation_version=rec_ver
+                )
                 # Stale result protection: do not overwrite resolved/replaced incidents
                 if inc.status not in ("open", "reopened") or inc.lifecycle_state in ("RESOLVED", "CANCELLED"):
                     return
@@ -121,6 +151,22 @@ class LiveLabMonitor:
                 inc.last_evidence_hash = self._evidence_hash(inc)
                 if result.latency_ms is not None:
                     inc.stage_timings_ms["investigation_ms"] = result.latency_ms
+                self.event_store.append_event(
+                    inc.id,
+                    "investigation_completed",
+                    {
+                        "investigation_id": result.investigation_id,
+                        "provider": result.provider,
+                        "model_id": result.model_id,
+                        "status": result.status,
+                        "validation_passed": result.validation_passed,
+                        "proposed_recovery_action": result.proposed_recovery_action.value,
+                        "recovery_target": result.recovery_target,
+                        "latency_ms": result.latency_ms,
+                        "investigation": result.model_dump(),
+                    },
+                    first_observed_failure_at=inc.first_observed_failure_at,
+                )
                 await self.recovery.process_investigation_result(self, inc, result)
             except asyncio.CancelledError:
                 inc.investigation_status = "not_started"
@@ -291,6 +337,47 @@ class LiveLabMonitor:
             logs=self.supervisor.get_logs(limit=20),
             resources=resources,
         )
+        is_new_inc = inc is not None and len(inc.timeline) == 1 and inc.investigation_status == "not_started"
+        if inc is not None and is_new_inc:
+            self.event_store.upsert_incident(
+                incident_id=inc.id,
+                title=inc.title,
+                suspected_component=inc.suspected_component,
+                severity=inc.severity,
+                status=inc.status,
+                lifecycle_state=inc.lifecycle_state,
+                detected_at=inc.detected_at,
+                first_observed_failure_at=inc.first_observed_failure_at,
+                resolved_at=inc.resolved_at,
+                customer_impact=inc.customer_impact,
+                summary_data={
+                    "observed_symptoms": inc.observed_symptoms,
+                    "causal_graph": inc.causal_graph,
+                    "stage_timings_ms": inc.stage_timings_ms,
+                },
+            )
+            self.event_store.append_event(
+                inc.id,
+                "incident_detected",
+                {
+                    "suspected_component": inc.suspected_component,
+                    "observed_symptoms": inc.observed_symptoms,
+                    "causal_graph": inc.causal_graph,
+                    "snapshot_id": inc.evidence_snapshot.snapshot_id if inc.evidence_snapshot else None,
+                    "services": [
+                        {
+                            "service": s,
+                            "ok": probes.get(s, {}).get("ok"),
+                            "http_status": probes.get(s, {}).get("http_status"),
+                            "latency_ms": probes.get(s, {}).get("latency_ms"),
+                            "error_class": probes.get(s, {}).get("error_class"),
+                        }
+                        for s in ("demo-order-api", "demo-payment-worker")
+                    ],
+                },
+                first_observed_failure_at=inc.first_observed_failure_at,
+                timestamp=inc.detected_at,
+            )
         if inc is not None and inc.status == "open" and inc.investigation_status == "not_started":
             self.schedule_investigation(inc, force=False)
         return probes
@@ -434,8 +521,11 @@ class LiveLabMonitor:
                 }
             )
 
-        last_tx = self._tx_history[-1] if self._tx_history else None
-        tx_avail = bool(last_tx["ok"]) if last_tx else services_out[0]["readiness_ok"] and services_out[1]["readiness_ok"]
+        # Current transaction availability is based on live readiness, distinct from historical counts
+        ord_ready = services_out[0]["readiness_ok"]
+        pay_ready = services_out[1]["readiness_ok"]
+        tx_avail = bool(ord_ready and pay_ready)
+        cust_counts = self._tx_counts_by_kind.get("customer", {"success": 0, "failed": 0})
         incidents_list = [
             i.model_dump() for i in reversed(list(self.detector.incidents.values()))
         ]
@@ -443,13 +533,13 @@ class LiveLabMonitor:
             (i for i in incidents_list if i["status"] in ("open", "recovering", "reopened")),
             None,
         )
-
         return {
             "lab_active": self.lab_active,
             "telemetry_stale": self.detector.is_telemetry_stale(),
             "services": services_out,
             "transaction_availability": tx_avail,
             "transaction_counts": dict(self._tx_counts),
+            "customer_transaction_counts": dict(cust_counts),
             "transactions_by_kind": dict(self._tx_counts_by_kind),
             "recent_transactions": list(self._tx_history)[-10:][::-1],
             "logs": self.supervisor.get_logs(limit=40),

@@ -52,6 +52,9 @@ class LiveInvestigationResult(BaseModel):
 
     investigation_id: str
     incident_id: str
+    snapshot_id: str = ""
+    snapshot_digest: str = ""
+    recommendation_version: int = 1
     provider: str  # "gemini" | "deterministic_baseline" | "unavailable"
     model_id: str
     status: str  # "investigating" | "gemini_validated" | "deterministic_fallback" | "evidence_insufficient" | "validation_failed" | "unavailable"

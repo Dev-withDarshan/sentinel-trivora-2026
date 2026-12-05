@@ -50,7 +50,9 @@ class LiveIncident(BaseModel):
     observed_symptoms: list[str] = Field(default_factory=list)
     related_dependencies: list[str] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)
-    known_evidence_ids: set[str] = Field(default_factory=set)
+    known_evidence_ids: list[str] = Field(default_factory=list)
+    investigated_snapshots: dict[str, EvidenceSnapshot] = Field(default_factory=dict)
+    recommendation_version: int = 0
     customer_impact: str
     duplicate_alerts_suppressed: int = 0
     recovery_verification_status: str = "not_started"
@@ -63,6 +65,7 @@ class LiveIncident(BaseModel):
     recovery_attempts: int = 0
     policy_decision: dict[str, Any] | None = None
     pending_approval: dict[str, Any] | None = None
+    verification_result: dict[str, Any] | None = None
     stage_timings_ms: dict[str, float] = Field(default_factory=dict)
     timeline: list[dict[str, Any]] = Field(default_factory=list)
     _fault_mono: float | None = PrivateAttr(default=None)
@@ -393,6 +396,7 @@ class LiveAnomalyDetector:
             missing_observations=missing,
             uncertainties=uncertainties,
         )
+        snap.content_digest = snap.compute_digest()
         return snap, ev_ids
 
     def evaluate_cycle(
@@ -477,7 +481,10 @@ class LiveAnomalyDetector:
             )
             active_inc.evidence_snapshot = snap
             active_inc.evidence_ids = ev_ids
-            active_inc.known_evidence_ids.update(ev_ids)
+            for eid in ev_ids:
+                if eid not in active_inc.known_evidence_ids:
+                    active_inc.known_evidence_ids.append(eid)
+            active_inc.known_evidence_ids = active_inc.known_evidence_ids[-80:]
             active_inc.causal_graph = self._build_causal_graph(suspected, probes, recent_txs, ev_ids)
             if recent_tx_failed:
                 active_inc.customer_impact = "Order creation failing (HTTP 502/504 due to downstream Payment Worker failure)"
@@ -513,7 +520,7 @@ class LiveAnomalyDetector:
             observed_symptoms=symptoms,
             related_dependencies=LIVE_DEPENDENCY_GRAPH.get("demo-order-api", []),
             evidence_ids=ev_ids,
-            known_evidence_ids=set(ev_ids),
+            known_evidence_ids=list(ev_ids),
             customer_impact=(
                 "Order creation failing (downstream Payment Worker unavailable)"
                 if recent_tx_failed or suspected == "demo-payment-worker"

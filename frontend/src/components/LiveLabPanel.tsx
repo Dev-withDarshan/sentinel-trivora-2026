@@ -27,6 +27,8 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<string | null>(null);
   const [confirmAutoModal, setConfirmAutoModal] = useState(false);
+  const [logsCollapsed, setLogsCollapsed] = useState(false);
+  const [logSearch, setLogSearch] = useState('');
 
   const handleTokenChange = (val: string) => {
     setOperatorToken(val);
@@ -748,29 +750,59 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
           )}
         </div>
 
-        {/* Real Subprocess Logs */}
+        {/* Real Subprocess Logs (Collapsible & Searchable) */}
         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 lg:col-span-6">
-          <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-200">
-            <Terminal className="h-4 w-4 text-emerald-400" />
-            Real Subprocess Logs (Order API &amp; Payment Worker)
-          </h3>
-          <div className="max-h-80 space-y-1 overflow-y-auto font-mono text-[11px]">
-            {(liveLab?.logs ?? []).length === 0 ? (
-              <div className="text-slate-500">
-                No subprocess logs yet. Start the Live Lab to stream real service logs.
-              </div>
-            ) : (
-              (liveLab?.logs ?? []).map((l, idx) => (
-                <div key={idx} className="flex items-start gap-2 rounded bg-slate-950/70 px-2 py-1">
-                  <span className="shrink-0 text-slate-500">
-                    {new Date(l.timestamp).toLocaleTimeString()}
-                  </span>
-                  <span className="shrink-0 text-emerald-400">{l.service}</span>
-                  <span className="text-slate-300 break-all">{l.message}</span>
-                </div>
-              ))
-            )}
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+              <Terminal className="h-4 w-4 text-emerald-400" />
+              Real Subprocess Logs
+            </h3>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={logSearch}
+                onChange={(e) => setLogSearch(e.target.value)}
+                placeholder="Filter logs..."
+                className="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 placeholder:text-slate-500"
+              />
+              <button
+                type="button"
+                onClick={() => setLogsCollapsed((c) => !c)}
+                className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+              >
+                {logsCollapsed ? 'Expand' : 'Collapse'}
+              </button>
+            </div>
           </div>
+          {!logsCollapsed && (
+            <div className="max-h-80 space-y-1 overflow-y-auto font-mono text-[11px]">
+              {(liveLab?.logs ?? []).filter((l) =>
+                logSearch.trim()
+                  ? `${l.service} ${l.message}`.toLowerCase().includes(logSearch.toLowerCase())
+                  : true
+              ).length === 0 ? (
+                <div className="text-slate-500">
+                  No matching subprocess logs. Start the Live Lab to stream real service logs.
+                </div>
+              ) : (
+                (liveLab?.logs ?? [])
+                  .filter((l) =>
+                    logSearch.trim()
+                      ? `${l.service} ${l.message}`.toLowerCase().includes(logSearch.toLowerCase())
+                      : true
+                  )
+                  .map((l, idx) => (
+                    <div key={idx} className="flex items-start gap-2 rounded bg-slate-950/70 px-2 py-1">
+                      <span className="shrink-0 text-slate-500">
+                        {new Date(l.timestamp).toLocaleTimeString()}
+                      </span>
+                      <span className="shrink-0 text-emerald-400">{l.service}</span>
+                      <span className="text-slate-300 break-all">{l.message}</span>
+                    </div>
+                  ))
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import sqlite3
+import threading
 import uuid
 from typing import Any
 
@@ -14,6 +16,7 @@ class IncidentMemoryStore:
 
     def __init__(self, db_path: str) -> None:
         self.db_path = db_path
+        self._audit_lock = threading.Lock()
         self._init_db()
 
     @contextlib.contextmanager
@@ -54,6 +57,20 @@ class IncidentMemoryStore:
                     target TEXT NOT NULL,
                     outcome TEXT NOT NULL,
                     details TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS audit_chain (
+                    seq_num INTEGER PRIMARY KEY AUTOINCREMENT,
+                    entry_id TEXT UNIQUE NOT NULL,
+                    timestamp TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    prev_hash TEXT NOT NULL,
+                    entry_hash TEXT NOT NULL,
+                    schema_version TEXT NOT NULL
                 )
                 """
             )
@@ -167,6 +184,18 @@ class IncidentMemoryStore:
             )
         return results
 
+    @staticmethod
+    def _compute_audit_hash(
+        seq_num: int,
+        timestamp: str,
+        event_type: str,
+        payload_json: str,
+        prev_hash: str,
+        schema_version: str = "1.0.0",
+    ) -> str:
+        raw = f"{seq_num}|{timestamp}|{event_type}|{payload_json}|{prev_hash}|{schema_version}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
     def add_audit(
         self,
         actor: str,
@@ -186,25 +215,138 @@ class IncidentMemoryStore:
             outcome=outcome,
             details=details,
         )
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO audit_log (id, timestamp, incident_id, actor, action, target, outcome, details)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    entry.id,
-                    entry.timestamp,
-                    entry.incident_id,
-                    entry.actor,
-                    entry.action,
-                    entry.target,
-                    entry.outcome,
-                    entry.details,
-                ),
-            )
-            conn.commit()
+        payload = {
+            "id": entry.id,
+            "incident_id": entry.incident_id,
+            "actor": entry.actor,
+            "action": entry.action,
+            "target": entry.target,
+            "outcome": entry.outcome,
+            "details": entry.details,
+        }
+        payload_json = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        schema_ver = "1.0.0"
+
+        with self._audit_lock:
+            with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    """
+                    INSERT INTO audit_log (id, timestamp, incident_id, actor, action, target, outcome, details)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        entry.id,
+                        entry.timestamp,
+                        entry.incident_id,
+                        entry.actor,
+                        entry.action,
+                        entry.target,
+                        entry.outcome,
+                        entry.details,
+                    ),
+                )
+                last = conn.execute(
+                    "SELECT seq_num, entry_hash FROM audit_chain ORDER BY seq_num DESC LIMIT 1"
+                ).fetchone()
+                next_seq = (int(last["seq_num"]) + 1) if last else 1
+                prev_hash = str(last["entry_hash"]) if last else "GENESIS"
+                entry_hash = self._compute_audit_hash(
+                    seq_num=next_seq,
+                    timestamp=entry.timestamp,
+                    event_type=action,
+                    payload_json=payload_json,
+                    prev_hash=prev_hash,
+                    schema_version=schema_ver,
+                )
+                conn.execute(
+                    """
+                    INSERT INTO audit_chain (
+                        seq_num, entry_id, timestamp, event_type,
+                        payload_json, prev_hash, entry_hash, schema_version
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        next_seq,
+                        entry.id,
+                        entry.timestamp,
+                        action,
+                        payload_json,
+                        prev_hash,
+                        entry_hash,
+                        schema_ver,
+                    ),
+                )
+                conn.commit()
         return entry
+
+    def verify_audit_chain(self) -> dict[str, Any]:
+        """
+        Verifies the SHA-256 hash chain in `audit_chain`.
+        Note: Local SQLite hash chaining is tamper-evident, not immutable against privileged disk edits.
+        """
+        with self._connect() as conn:
+            chain_rows = conn.execute(
+                "SELECT * FROM audit_chain ORDER BY seq_num ASC"
+            ).fetchall()
+            total_log = conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
+
+        legacy_count = max(0, int(total_log) - len(chain_rows))
+        expected_prev = "GENESIS"
+        expected_seq = 1
+
+        for r in chain_rows:
+            seq = int(r["seq_num"])
+            if seq != expected_seq:
+                return {
+                    "valid": False,
+                    "total_chain_entries": len(chain_rows),
+                    "legacy_unhashed_entries": legacy_count,
+                    "first_mismatch_seq": expected_seq,
+                    "reason": f"Sequence gap or reordering detected: expected seq {expected_seq}, got {seq}",
+                }
+            if r["prev_hash"] != expected_prev:
+                return {
+                    "valid": False,
+                    "total_chain_entries": len(chain_rows),
+                    "legacy_unhashed_entries": legacy_count,
+                    "first_mismatch_seq": seq,
+                    "reason": f"Previous hash mismatch at seq {seq}",
+                }
+            recomputed = self._compute_audit_hash(
+                seq_num=seq,
+                timestamp=r["timestamp"],
+                event_type=r["event_type"],
+                payload_json=r["payload_json"],
+                prev_hash=r["prev_hash"],
+                schema_version=r["schema_version"],
+            )
+            if r["entry_hash"] != recomputed:
+                return {
+                    "valid": False,
+                    "total_chain_entries": len(chain_rows),
+                    "legacy_unhashed_entries": legacy_count,
+                    "first_mismatch_seq": seq,
+                    "reason": f"Hash digest mismatch at seq {seq} (payload or metadata modified)",
+                }
+            expected_prev = r["entry_hash"]
+            expected_seq += 1
+
+        return {
+            "valid": True,
+            "total_chain_entries": len(chain_rows),
+            "legacy_unhashed_entries": legacy_count,
+            "first_mismatch_seq": None,
+            "latest_hash": expected_prev if chain_rows else "GENESIS",
+            "reason": "All hash-chained audit entries verified.",
+        }
+
+    def list_audit_chain(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM audit_chain ORDER BY seq_num DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     def list_audits(self, limit: int = 50) -> list[AuditEntry]:
         with self._connect() as conn:

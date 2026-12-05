@@ -256,7 +256,7 @@ async def test_autonomous_recovery_real_subprocess_and_failed_verification_escal
     # Note: we'll wire the real evidence ID dynamically via investigate_snapshot wrapper
     inv_svc = LiveInvestigationService(memory_store=store)
 
-    async def _mock_investigate(snap, use_gemini=True):
+    async def _mock_investigate(snap, use_gemini=True, **_kwargs):
         eid = snap.evidence_records[0].evidence_id
         return _make_gemini_inv(inc_id=snap.incident_id, ev_ids=[eid])
 

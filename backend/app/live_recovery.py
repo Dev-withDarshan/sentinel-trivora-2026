@@ -10,6 +10,7 @@ import uuid
 
 from pydantic import BaseModel, Field
 
+from .incident_events import IncidentEventStore
 from .live_detector import LiveIncident
 from .live_investigation_schema import LiveActionType, LiveInvestigationResult
 from .live_supervisor import ALLOWED_SERVICES, ProcessSupervisor
@@ -104,6 +105,8 @@ class PendingApproval(BaseModel):
     approval_id: str
     incident_id: str
     investigation_id: str
+    snapshot_id: str = ""
+    recommendation_version: int = 1
     evidence_hash: str
     action: LiveActionType
     target: str
@@ -224,26 +227,35 @@ class LiveSafetyPolicyEngine:
                 "Manual operator execution authorized",
             )
 
-        # 8. Evidence IDs valid & belong to this incident's snapshot (including earlier snapshots of same incident)
-        snap = incident.evidence_snapshot
-        snap_ids = (
-            {r.evidence_id for r in snap.evidence_records} | set(incident.known_evidence_ids)
-            if snap
-            else set(incident.known_evidence_ids)
-        )
+        # 8. Evidence IDs valid & belong to the EXACT snapshot supplied to this investigation
+        exact_snap = (
+            incident.investigated_snapshots.get(investigation.snapshot_id)
+            if investigation.snapshot_id
+            else None
+        ) or incident.evidence_snapshot
+        snap_ids = {r.evidence_id for r in exact_snap.evidence_records} if exact_snap else set()
         ev_valid = bool(
-            snap is not None
-            and snap.incident_id == incident.id
+            exact_snap is not None
+            and exact_snap.incident_id == incident.id
+            and (
+                not investigation.snapshot_digest
+                or not exact_snap.content_digest
+                or investigation.snapshot_digest == exact_snap.content_digest
+            )
             and investigation.supporting_evidence_ids
             and all(eid in snap_ids for eid in investigation.supporting_evidence_ids)
         )
-        add("EVIDENCE_GROUNDED", ev_valid, f"Snapshot matches incident={snap.incident_id if snap else None}, cited={len(investigation.supporting_evidence_ids)}")
+        add(
+            "EVIDENCE_GROUNDED",
+            ev_valid,
+            f"Exact snapshot={exact_snap.snapshot_id if exact_snap else None} matches incident={exact_snap.incident_id if exact_snap else None}, cited={len(investigation.supporting_evidence_ids)}",
+        )
 
         # 9. Evidence recency
         ev_recent = False
-        if snap is not None:
+        if exact_snap is not None:
             try:
-                gen_dt = datetime.fromisoformat(snap.generated_at)
+                gen_dt = datetime.fromisoformat(exact_snap.generated_at)
                 age = (datetime.now(timezone.utc) - gen_dt).total_seconds()
                 ev_recent = age <= self.limits.evidence_max_age_seconds
             except Exception:
@@ -360,9 +372,11 @@ class LiveRecoveryOrchestrator:
         supervisor: ProcessSupervisor,
         memory_store: IncidentMemoryStore | None = None,
         limits: RecoveryLimitsConfig | None = None,
+        event_store: IncidentEventStore | None = None,
     ) -> None:
         self.supervisor = supervisor
         self.memory = memory_store
+        self.event_store = event_store
         self.policy = LiveSafetyPolicyEngine(limits)
         self.mode: LiveOperatingMode = LiveOperatingMode.OBSERVE
         self.emergency_stop: bool = False
@@ -486,6 +500,13 @@ class LiveRecoveryOrchestrator:
                 details=decision.explanation,
                 incident_id=inc.id,
             )
+        if self.event_store:
+            self.event_store.append_event(
+                inc.id,
+                "safety_policy_decision",
+                decision.model_dump(mode="json"),
+                first_observed_failure_at=inc.first_observed_failure_at,
+            )
 
         if decision.status == "deny":
             self.stats["blocked_recommendations"] += 1
@@ -498,6 +519,8 @@ class LiveRecoveryOrchestrator:
                 approval_id=f"APR-{uuid.uuid4().hex[:8].upper()}",
                 incident_id=inc.id,
                 investigation_id=investigation.investigation_id,
+                snapshot_id=investigation.snapshot_id,
+                recommendation_version=investigation.recommendation_version,
                 evidence_hash=ev_hash,
                 action=decision.action,
                 target=decision.target,
@@ -536,13 +559,21 @@ class LiveRecoveryOrchestrator:
             inc.pending_approval = app.model_dump()
             raise ValueError("Approval has expired")
         if app.evidence_hash != monitor._evidence_hash(inc) or (
-            inc.investigation and app.investigation_id != inc.investigation.investigation_id
+            inc.investigation
+            and (
+                app.investigation_id != inc.investigation.investigation_id
+                or app.recommendation_version != inc.recommendation_version
+            )
         ):
             app.status = "revoked"
             inc.pending_approval = app.model_dump()
             raise ValueError("Incident evidence or investigation changed; approval is stale")
         if self.emergency_stop:
             raise ValueError("Emergency Stop is active; cannot execute approval")
+        if self.mode != LiveOperatingMode.COPILOT:
+            app.status = "revoked"
+            inc.pending_approval = app.model_dump()
+            raise ValueError("Operating mode changed from COPILOT; pending approval revoked")
 
         app.status = "approved"
         app.approved_by = "operator"
@@ -606,10 +637,13 @@ class LiveRecoveryOrchestrator:
         async with lock:
             action_id = f"ACT-{uuid.uuid4().hex[:8].upper()}"
             if inc is not None:
-                # Re-validate safety conditions immediately before execution
+                # Fresh independent safety check immediately before execution
                 if self.emergency_stop and is_autonomous:
                     self.transition_state(inc, RecoveryLifecycleState.BLOCKED, "safety-policy", "Emergency Stop active before execution.")
                     return {"executed": False, "reason": "Emergency Stop active"}
+                if is_autonomous and (self.mode != LiveOperatingMode.AUTONOMOUS or not monitor.lab_active):
+                    self.transition_state(inc, RecoveryLifecycleState.BLOCKED, "safety-policy", "Autonomous mode or lab no longer active before execution.")
+                    return {"executed": False, "reason": "Autonomous mode or lab inactive"}
 
                 self.transition_state(
                     inc,
@@ -622,9 +656,25 @@ class LiveRecoveryOrchestrator:
                 inc.recovery_verification_status = "verifying"
 
             self.policy.record_restart_attempt(target)
+            old_info = self.supervisor.get_process_info(target)
             t_exec = time.monotonic()
             restart_res = await self.supervisor.restart_service(target)
             exec_ms = round((time.monotonic() - t_exec) * 1000.0, 2)
+
+            if inc is not None and self.event_store:
+                self.event_store.append_event(
+                    inc.id,
+                    "recovery_executed",
+                    {
+                        "action_id": action_id,
+                        "actor": actor,
+                        "target": target,
+                        "old_pid": old_info.get("pid"),
+                        "new_pid": restart_res.get("pid"),
+                        "execution_ms": exec_ms,
+                    },
+                    first_observed_failure_at=inc.first_observed_failure_at,
+                )
 
             if self.memory:
                 self.memory.add_audit(
@@ -654,6 +704,14 @@ class LiveRecoveryOrchestrator:
 
             if inc is not None:
                 inc.stage_timings_ms["verification_ms"] = ver_ms
+                inc.verification_result = {**verification, "action_id": action_id, "incident_id": inc.id}
+                if self.event_store:
+                    self.event_store.append_event(
+                        inc.id,
+                        "independent_verification",
+                        {"action_id": action_id, **verification},
+                        first_observed_failure_at=inc.first_observed_failure_at,
+                    )
                 if verification.get("verified"):
                     self.transition_state(
                         inc,
@@ -687,6 +745,28 @@ class LiveRecoveryOrchestrator:
                         self.stats["auto_recovery_failed"] += 1
                     else:
                         self.stats["manual_recovery_failed"] += 1
+
+                if self.event_store:
+                    self.event_store.upsert_incident(
+                        incident_id=inc.id,
+                        title=inc.title,
+                        suspected_component=inc.suspected_component,
+                        severity=inc.severity,
+                        status=inc.status,
+                        lifecycle_state=inc.lifecycle_state,
+                        detected_at=inc.detected_at,
+                        first_observed_failure_at=inc.first_observed_failure_at,
+                        resolved_at=inc.resolved_at,
+                        customer_impact=inc.customer_impact,
+                        summary_data={
+                            "observed_symptoms": inc.observed_symptoms,
+                            "causal_graph": inc.causal_graph,
+                            "stage_timings_ms": inc.stage_timings_ms,
+                            "investigation": inc.investigation.model_dump() if inc.investigation else None,
+                            "policy_decision": inc.policy_decision,
+                            "verification_result": inc.verification_result,
+                        },
+                    )
 
             return {
                 "executed": True,
