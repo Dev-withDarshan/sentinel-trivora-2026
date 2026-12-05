@@ -18,6 +18,12 @@
    - Implemented independent `LiveLabMonitor` (`backend/app/live_monitor.py`) with persistent HTTP connection pooling (`trust_env=False`), monotonic latency, availability window, and 3-check recovery verification.
    - Added fail-closed `X-Operator-Token` authentication (`SENTINEL_OPERATOR_TOKEN`) on mutating Live Lab control endpoints.
    - Verified: 9/9 `pytest` tests passed, clean `npm run build`, 10/10 normal transactions (~6.00 ms median latency), genuine `502` outage failure, 3/3 independent recovery checks, 5/5 post-recovery transactions, and 6/6 manual acceptance tests confirmed by project owner.
+   - Checkpointed at commit `6a0dd54` (`v0.2.0-live-lab`).
+5. **Phase 04B — Intelligent Operational Awareness Engine** *(Completed)*
+   - Built `LiveAnomalyDetector` (`backend/app/live_detector.py`) with consecutive-failure hysteresis, rolling healthy median + MAD latency baselines, startup grace period, staleness detection, incident correlation/deduplication, and dependency causal graph.
+   - Built model-independent, sanitized `EvidenceSnapshot` (`backend/app/evidence_contract.py`) and real `psutil` (`7.2.2`) process-tree CPU/MiB monitoring (`backend/app/live_resources.py`) with `(pid, create_time)` deduplication and first-sample CPU priming.
+   - Removed `active_fault` ground-truth leakage from `GeminiInvestigator` and isolated `evaluator.py` runs (`5/5` deterministic baseline evaluation).
+   - Verified: 17/17 `pytest` tests passed, clean `npm run build`, real `psutil` telemetry (`65.07 MiB` on `demo-order-api`, `58.73 MiB` on `demo-payment-worker`), 60s healthy observation (`40` probes, `0` false positives), and 3/3 controlled outage/detection/recovery trials (`MTTD=2089.51 ms`, `2` duplicate alerts suppressed per trial, `3/3` recovery checks passed).
 
 ## Known Baseline Limitations
 - Target services are currently in-memory `ServiceNode` simulations rather than real processes.

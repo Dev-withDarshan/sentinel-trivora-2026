@@ -89,8 +89,13 @@ class GeminiInvestigator:
         services: dict[str, ServiceNode],
         recent_logs: list[LogEntry],
     ) -> DiagnosisResult:
-        svc = services[service_id]
-        blast_radius = self._compute_blast_radius(service_id, services)
+        # Strip hidden ground-truth `active_fault` so diagnosis uses ONLY observable evidence
+        raw_svc = services[service_id]
+        observable_svc = raw_svc.model_copy(update={"active_fault": None})
+        observable_services = {
+            sid: s.model_copy(update={"active_fault": None}) for sid, s in services.items()
+        }
+        blast_radius = self._compute_blast_radius(service_id, observable_services)
         similar = self.memory.find_similar(service_id, signals, limit=2)
 
         sanitized_logs = [
@@ -101,9 +106,9 @@ class GeminiInvestigator:
         if self._client is not None and genai_types is not None:
             try:
                 return self._call_gemini(
-                    svc=svc,
+                    svc=observable_svc,
                     signals=signals,
-                    services=services,
+                    services=observable_services,
                     sanitized_logs=sanitized_logs,
                     blast_radius=blast_radius,
                     similar=similar,
@@ -112,7 +117,7 @@ class GeminiInvestigator:
                 pass
 
         return self._deterministic_fallback(
-            svc=svc,
+            svc=observable_svc,
             signals=signals,
             sanitized_logs=sanitized_logs,
             blast_radius=blast_radius,
@@ -204,8 +209,8 @@ class GeminiInvestigator:
             if "[error]" in l.lower() or "[critical]" in l.lower() or "[warn]" in l.lower():
                 evidence.append(l)
 
-        # Pattern 1: Database connection pool exhaustion
-        if svc.id == "inventory-db" or "connection slots" in log_blob or "pgbouncer" in log_blob or svc.active_fault == "db_pool_exhaustion":
+        # Pattern 1: Database connection pool exhaustion (observable logs/service tier only)
+        if "connection slots" in log_blob or "pgbouncer" in log_blob or (svc.id == "inventory-db" and not svc.health_check_ok):
             return DiagnosisResult(
                 root_cause="PostgreSQL connection pool exhausted (100/100 active slots) causing query timeouts and cascading 5xx errors.",
                 confidence=0.94,
@@ -239,8 +244,8 @@ class GeminiInvestigator:
                 similar_past_incidents=similar,
             )
 
-        # Pattern 2: Bad deployment / NullPointerException regression
-        if "nullpointerexception" in log_blob or "canary" in svc.version or svc.active_fault == "bad_deployment":
+        # Pattern 2: Bad deployment / NullPointerException regression (observable stack/log evidence)
+        if "nullpointerexception" in log_blob:
             return DiagnosisResult(
                 root_cause=f"Code regression in {svc.id} ({svc.version}) throwing NullPointerException in tax calculation path.",
                 confidence=0.95,
@@ -274,8 +279,8 @@ class GeminiInvestigator:
                 similar_past_incidents=similar,
             )
 
-        # Pattern 3: Memory leak / heap exhaustion
-        if svc.memory_pct >= 78.0 or "heap" in log_blob or "oom" in log_blob or svc.active_fault == "memory_leak":
+        # Pattern 3: Memory leak / heap exhaustion (observable memory & GC logs)
+        if svc.memory_pct >= 78.0 or "heap" in log_blob or "oom" in log_blob:
             return DiagnosisResult(
                 root_cause=f"Unbounded memory growth on {svc.id} (heap={svc.memory_pct:.1f}%) triggering long GC pauses and OOM risk.",
                 confidence=0.91,
@@ -309,8 +314,8 @@ class GeminiInvestigator:
                 similar_past_incidents=similar,
             )
 
-        # Pattern 4: Cache miss storm / Auth latency
-        if "cache" in log_blob or "jwks" in log_blob or svc.id == "auth-service" or svc.active_fault == "auth_latency":
+        # Pattern 4: Cache miss storm / Auth latency (observable cache/JWKS logs)
+        if "cache" in log_blob or "jwks" in log_blob:
             return DiagnosisResult(
                 root_cause=f"Token cache miss storm on {svc.id} forcing synchronous JWKS verification and elevating latency.",
                 confidence=0.89,

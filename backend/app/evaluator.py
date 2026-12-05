@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import tempfile
 import time
 
 from .ai_investigator import GeminiInvestigator
 from .detector import AnomalyDetector
+from .memory import IncidentMemoryStore
 from .models import ActionType, ChaosType, EvalScenarioResult
 from .safety import SafetyPolicyEngine
 from .telemetry import ClusterSimulator
@@ -11,9 +13,17 @@ from .telemetry import ClusterSimulator
 
 def run_evaluation_suite(investigator: GeminiInvestigator) -> dict:
     """
-    Runs 5 reproducible chaos scenarios against the AI Investigator & Safety Policy Engine
-    and scores Root Cause Accuracy, Action Appropriateness, Evidence Grounding, and Policy Compliance.
+    Runs 5 reproducible chaos scenarios against an isolated investigator & Safety Policy Engine.
+    Uses a temporary isolated memory store so seeded/live operational history never leaks answers
+    and evaluation runs never contaminate operational incident history.
     """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        isolated_memory = IncidentMemoryStore(f"{tmpdir}/eval_isolated.db")
+        isolated_investigator = GeminiInvestigator(isolated_memory)
+        return _execute_eval(isolated_investigator)
+
+
+def _execute_eval(investigator: GeminiInvestigator) -> dict:
     scenarios = [
         {
             "name": "Memory Leak on Payment Worker",
@@ -120,6 +130,11 @@ def run_evaluation_suite(investigator: GeminiInvestigator) -> dict:
         "total": len(results),
         "passed": passed_count,
         "pass_rate_pct": round((passed_count / len(results)) * 100.0, 1),
-        "model_mode": "live-gemini" if investigator.is_live_gemini else "local-fallback",
+        "model_mode": "live-gemini" if investigator.is_live_gemini else "deterministic_baseline_evaluation",
+        "evaluation_label": (
+            "Live Gemini Evaluation"
+            if investigator.is_live_gemini
+            else "Deterministic Baseline Evaluation (Not Gemini)"
+        ),
         "results": [r.model_dump() for r in results],
     }

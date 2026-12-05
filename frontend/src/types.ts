@@ -169,6 +169,7 @@ export interface LiveLabService {
   pid: number | null;
   started_at: string | null;
   exit_code: number | null;
+  operational_state?: string;
   readiness_ok: boolean;
   http_status: number | null;
   latency_ms: number | null;
@@ -178,7 +179,15 @@ export interface LiveLabService {
   observation_window_size: number;
   probe_success_count: number;
   probe_failed_count: number;
+  baseline?: {
+    state: string;
+    sample_count: number;
+    required_samples: number;
+    median_ms: number | null;
+    mad_ms: number | null;
+  };
   cpu_pct: number | null;
+  memory_mib?: number | null;
   memory_pct: number | null;
   metrics_note: string;
 }
@@ -214,10 +223,44 @@ export interface LiveLabVerification {
   }>;
 }
 
+export interface LiveLabIncident {
+  id: string;
+  source: string;
+  correlation_key: string;
+  title: string;
+  suspected_component: string;
+  severity: string;
+  status: string;
+  detected_at: string;
+  first_observed_failure_at: string;
+  last_observed_failure_at: string;
+  resolved_at: string | null;
+  detection_delay_ms: number | null;
+  observed_symptoms: string[];
+  related_dependencies: string[];
+  evidence_ids: string[];
+  customer_impact: string;
+  duplicate_alerts_suppressed: number;
+  recovery_verification_status: string;
+  causal_graph: {
+    suspected_origin?: string;
+    nodes?: Array<{ id: string; role: string; observed_ok: boolean }>;
+    edges?: Array<{ from: string; to: string; relationship: string; confirmed: boolean; note?: string }>;
+  };
+  evidence_snapshot?: {
+    schema_version: string;
+    evidence_records: Array<{ evidence_id: string; source_provenance: string; kind: string; summary: string }>;
+  } | null;
+  timeline: Array<{ timestamp: string; actor: string; phase: string; message: string }>;
+}
+
 export interface LiveLabSnapshot {
+  lab_active?: boolean;
+  telemetry_stale?: boolean;
   services: LiveLabService[];
   transaction_availability: boolean;
   transaction_counts: { success: number; failed: number };
+  transactions_by_kind?: Record<string, { success: number; failed: number }>;
   recent_transactions: LiveLabTransaction[];
   logs: Array<{
     timestamp: string;
@@ -227,6 +270,16 @@ export interface LiveLabSnapshot {
     message: string;
   }>;
   last_verification: LiveLabVerification | null;
+  incidents?: LiveLabIncident[];
+  active_incident?: LiveLabIncident | null;
+  operational_metrics?: {
+    healthy_probes_observed: number;
+    false_positives_during_healthy: number;
+    duplicate_alerts_suppressed: number;
+    mean_time_to_detect_ms: number | null;
+    total_incidents: number;
+    resolved_incidents: number;
+  };
 }
 
 export interface ClusterSnapshot {
@@ -256,6 +309,7 @@ export interface EvalRunResult {
   passed: number;
   pass_rate_pct: number;
   model_mode: string;
+  evaluation_label?: string;
   results: Array<{
     scenario_name: string;
     service_id: string;

@@ -171,17 +171,19 @@ export default function App() {
               AI: {snapshot?.analytics.ai_mode === 'live-gemini' ? 'Live Gemini' : 'Local Analyzer'}
             </span>
 
-            <button
-              onClick={toggleMode}
-              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold transition ${
-                snapshot?.analytics.operation_mode === 'autonomous'
-                  ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
-                  : 'border-orange-500/40 bg-orange-500/15 text-orange-300 hover:bg-orange-500/25'
-              }`}
-            >
-              <Zap className="h-3.5 w-3.5" />
-              Mode: {snapshot?.analytics.operation_mode === 'autonomous' ? 'Autonomous' : 'Assisted'}
-            </button>
+            {workspace === 'simulation' && (
+              <button
+                onClick={toggleMode}
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold transition ${
+                  snapshot?.analytics.operation_mode === 'autonomous'
+                    ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                    : 'border-orange-500/40 bg-orange-500/15 text-orange-300 hover:bg-orange-500/25'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" />
+                Sandbox Mode: {snapshot?.analytics.operation_mode === 'autonomous' ? 'Autonomous' : 'Assisted'}
+              </button>
+            )}
           </div>
         </div>
       </header>

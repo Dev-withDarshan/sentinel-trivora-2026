@@ -84,13 +84,14 @@ async def _telemetry_loop() -> None:
             if (
                 not _probe_in_flight
                 and (
-                    live_supervisor.is_owned_running("demo-order-api")
+                    live_monitor.lab_active
+                    or live_supervisor.is_owned_running("demo-order-api")
                     or live_supervisor.is_owned_running("demo-payment-worker")
                 )
             ):
                 _probe_in_flight = True
                 try:
-                    await live_monitor.probe_all()
+                    await live_monitor.run_cycle()
                 finally:
                     _probe_in_flight = False
             await _broadcast_snapshot()
@@ -232,6 +233,9 @@ async def start_live_lab():
     except PortInUseError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
 
+    live_monitor.lab_active = True
+    live_monitor.detector.mark_lab_started()
+
     # Wait briefly for uvicorn sockets to bind, then run independent health probes
     for _ in range(15):
         probes = await live_monitor.probe_all()
@@ -252,6 +256,8 @@ async def start_live_lab():
 
 @app.post("/api/live-lab/stop", dependencies=[Depends(require_operator_token)])
 async def stop_live_lab():
+    live_monitor.lab_active = False
+    live_monitor.detector.mark_lab_stopped()
     stopped = await live_supervisor.stop_all()
     await live_monitor.probe_all()
     orchestrator.memory.add_audit(
@@ -267,16 +273,19 @@ async def stop_live_lab():
 
 @app.post("/api/live-lab/orders")
 async def create_live_order(req: LiveOrderRequest):
-    tx = await live_monitor.execute_synthetic_order(item=req.item, amount_usd=req.amount_usd)
+    tx = await live_monitor.execute_synthetic_order(
+        item=req.item, amount_usd=req.amount_usd, tx_kind="user"
+    )
     await _broadcast_snapshot()
     return tx
 
 
 @app.post("/api/live-lab/chaos/stop-payment", dependencies=[Depends(require_operator_token)])
 async def stop_payment_worker_chaos():
+    live_monitor.detector.record_experimental_fault_timestamp_for_benchmark_only()
     res = await live_supervisor.stop_service("demo-payment-worker")
     await asyncio.sleep(0.2)
-    probes = await live_monitor.probe_all()
+    probes = await live_monitor.run_cycle()
     orchestrator.memory.add_audit(
         actor="operator",
         action="live_lab_stop_payment_worker",
@@ -290,6 +299,9 @@ async def stop_payment_worker_chaos():
 
 @app.post("/api/live-lab/recover/restart-payment", dependencies=[Depends(require_operator_token)])
 async def recover_payment_worker():
+    live_monitor.detector.mark_recovering(
+        "Authorized manual restart of demo-payment-worker initiated."
+    )
     restart_res = await live_supervisor.restart_service("demo-payment-worker")
     # Wait briefly for worker socket before starting independent verification probes
     await asyncio.sleep(0.8)
@@ -306,6 +318,28 @@ async def recover_payment_worker():
         "restart_result": restart_res,
         "verification": verification,
         "live_lab": live_monitor.get_snapshot(),
+    }
+
+
+@app.get("/api/live-lab/incidents")
+async def get_live_lab_incidents():
+    return {
+        "incidents": [
+            i.model_dump() for i in reversed(list(live_monitor.detector.incidents.values()))
+        ],
+        "operational_metrics": live_monitor.detector.get_metrics_summary(),
+    }
+
+
+@app.get("/api/live-lab/incidents/{incident_id}/evidence")
+async def get_live_lab_evidence(incident_id: str):
+    inc = live_monitor.detector.incidents.get(incident_id)
+    if not inc:
+        raise HTTPException(status_code=404, detail="Live incident not found")
+    return {
+        "incident_id": inc.id,
+        "causal_graph": inc.causal_graph,
+        "evidence_snapshot": inc.evidence_snapshot.model_dump() if inc.evidence_snapshot else None,
     }
 
 

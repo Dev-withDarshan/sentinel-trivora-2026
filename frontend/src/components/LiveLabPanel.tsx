@@ -94,15 +94,28 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
       <div className="rounded-xl border border-emerald-500/30 bg-slate-900/80 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Server className="h-4 w-4 text-emerald-400" />
               <h2 className="text-sm font-bold tracking-wide text-emerald-300 uppercase">
                 Live Infrastructure Lab — Measured Telemetry
               </h2>
+              <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-amber-300 uppercase">
+                Manual Recovery Mode
+              </span>
+              {liveLab?.telemetry_stale && (
+                <span className="rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-300 uppercase">
+                  Stale Telemetry
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-xs text-slate-400">
-              Real local HTTP subprocesses on 127.0.0.1:8001 &amp; 127.0.0.1:8002. Completely
-              isolated from the Simulation Sandbox.
+              Real local HTTP subprocesses on 127.0.0.1:8001 &amp; 127.0.0.1:8002. Monitoring:{' '}
+              <span className="text-slate-200">
+                {liveLab?.lab_active ? 'ACTIVE' : 'INACTIVE'}
+              </span>
+              {services[0]?.last_probe_at
+                ? ` · Last observation: ${new Date(services[0].last_probe_at).toLocaleTimeString()}`
+                : ''}
             </p>
           </div>
 
@@ -188,19 +201,27 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-2 text-center text-xs">
+            <div className="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
               <div className="rounded bg-slate-950/70 p-2">
                 <div className="text-[10px] text-slate-400 uppercase">HTTP Latency</div>
                 <div className="font-mono font-semibold text-cyan-300">
                   {svc.latency_ms !== null ? `${svc.latency_ms}ms` : 'N/A'}
                 </div>
+                <div className="text-[10px] text-slate-500">
+                  {svc.baseline?.state === 'ready'
+                    ? `Med ${svc.baseline.median_ms}ms`
+                    : `Learning (${svc.baseline?.sample_count ?? 0}/${svc.baseline?.required_samples ?? 10})`}
+                </div>
               </div>
               <div className="rounded bg-slate-950/70 p-2">
                 <div className="text-[10px] text-slate-400 uppercase">
-                  Avail ({svc.observation_window_size}w)
+                  Probe Availability ({svc.observation_window_size} samples)
                 </div>
                 <div className="font-mono font-semibold text-emerald-300">
                   {svc.availability_pct !== null ? `${svc.availability_pct}%` : 'N/A'}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  State: {svc.operational_state ?? 'unknown'}
                 </div>
               </div>
               <div className="rounded bg-slate-950/70 p-2">
@@ -212,7 +233,11 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
               </div>
               <div className="rounded bg-slate-950/70 p-2">
                 <div className="text-[10px] text-slate-400 uppercase">CPU / Mem</div>
-                <div className="font-mono text-[11px] text-slate-500">N/A</div>
+                <div className="font-mono text-[11px] text-slate-300">
+                  {svc.memory_mib !== null && svc.memory_mib !== undefined
+                    ? `${svc.cpu_pct !== null ? `${svc.cpu_pct}%` : 'Priming'} / ${svc.memory_mib} MiB`
+                    : 'Not measured'}
+                </div>
               </div>
             </div>
           </div>
@@ -339,6 +364,63 @@ export const LiveLabPanel: React.FC<Props> = ({ liveLab, operatorAuthConfigured 
               </div>
             )}
           </div>
+
+          {/* Live Operational Awareness: Detected Incidents, Causal Graph & Evidence */}
+          {(liveLab?.active_incident || (liveLab?.incidents && liveLab.incidents.length > 0)) && (
+            <div className="rounded-xl border border-amber-500/30 bg-slate-900/80 p-4 space-y-2.5">
+              {(() => {
+                const inc = liveLab.active_incident ?? liveLab.incidents![0];
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-xs font-bold text-amber-300">{inc.id}</span>
+                        <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-200 uppercase">
+                          {inc.status}
+                        </span>
+                        <span className="ml-2 text-xs text-slate-400">
+                          Suppressed duplicates: {inc.duplicate_alerts_suppressed}
+                          {inc.detection_delay_ms !== null ? ` · MTTD: ${inc.detection_delay_ms}ms` : ''}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400">
+                        Suspected: <strong className="text-rose-300">{inc.suspected_component}</strong>
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-200">{inc.customer_impact}</div>
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold text-slate-400 uppercase">
+                        Observed Symptoms
+                      </div>
+                      {inc.observed_symptoms.map((sym, i) => (
+                        <div key={i} className="rounded bg-slate-950/70 px-2 py-1 font-mono text-[11px] text-amber-200">
+                          {sym}
+                        </div>
+                      ))}
+                    </div>
+                    {inc.causal_graph?.edges && (
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-semibold text-slate-400 uppercase">
+                          Dependency Impact &amp; Causal Graph
+                        </div>
+                        {inc.causal_graph.edges.map((e, i) => (
+                          <div key={i} className="rounded bg-slate-950/70 px-2 py-1 font-mono text-[11px] text-cyan-300">
+                            {e.from} → {e.to} [{e.relationship}] {e.confirmed ? '(confirmed)' : '(inferred)'}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {inc.evidence_snapshot?.evidence_records && (
+                      <div className="text-[11px] text-slate-400">
+                        Sanitized Evidence Records ({inc.evidence_snapshot.evidence_records.length} attached, schema v
+                        {inc.evidence_snapshot.schema_version})
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          )}
         </div>
 
         {/* Real Subprocess Logs */}

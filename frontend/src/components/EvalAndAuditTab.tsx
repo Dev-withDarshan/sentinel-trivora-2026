@@ -55,7 +55,7 @@ export const EvalAndAuditTab: React.FC<Props> = ({ auditLogs, memory, onRunEval 
                 : 'text-slate-400 hover:bg-slate-800'
             }`}
           >
-            <History className="h-3.5 w-3.5" /> Immutable Audit Trail ({auditLogs.length})
+            <History className="h-3.5 w-3.5" /> Append-only Audit Trail ({auditLogs.length})
           </button>
         </div>
 
@@ -89,8 +89,10 @@ export const EvalAndAuditTab: React.FC<Props> = ({ auditLogs, memory, onRunEval 
                   </span>
                 </div>
                 <div>
-                  Engine Mode:{' '}
-                  <span className="font-mono text-cyan-300">{evalResult.model_mode}</span>
+                  Evaluation Type:{' '}
+                  <span className="font-mono text-cyan-300">
+                    {evalResult.evaluation_label ?? evalResult.model_mode}
+                  </span>
                 </div>
               </div>
               <div className="overflow-x-auto">

@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+from .live_detector import LiveAnomalyDetector, LiveDetectorConfig
+from .live_resources import get_process_resources
 from .live_supervisor import ProcessSupervisor
 
 
@@ -23,8 +25,14 @@ class LiveLabMonitor:
 
     OBSERVATION_WINDOW_PROBES = 30
 
-    def __init__(self, supervisor: ProcessSupervisor) -> None:
+    def __init__(
+        self,
+        supervisor: ProcessSupervisor,
+        detector_config: LiveDetectorConfig | None = None,
+    ) -> None:
         self.supervisor = supervisor
+        self.detector = LiveAnomalyDetector(detector_config)
+        self.lab_active: bool = False
         self._probe_history: dict[str, deque[dict[str, Any]]] = {
             "demo-order-api": deque(maxlen=self.OBSERVATION_WINDOW_PROBES),
             "demo-payment-worker": deque(maxlen=self.OBSERVATION_WINDOW_PROBES),
@@ -34,6 +42,11 @@ class LiveLabMonitor:
             "demo-payment-worker": {"success": 0, "failed": 0},
         }
         self._tx_counts = {"success": 0, "failed": 0}
+        self._tx_counts_by_kind: dict[str, dict[str, int]] = {
+            "user": {"success": 0, "failed": 0},
+            "synthetic_probe": {"success": 0, "failed": 0},
+            "verification": {"success": 0, "failed": 0},
+        }
         self._tx_history: deque[dict[str, Any]] = deque(maxlen=25)
         self._last_verification: dict[str, Any] | None = None
         self._client: httpx.AsyncClient | None = None
@@ -108,7 +121,10 @@ class LiveLabMonitor:
         return {"demo-order-api": ord_res, "demo-payment-worker": pay_res}
 
     async def execute_synthetic_order(
-        self, item: str = "cloud-compute-unit", amount_usd: float = 25.0
+        self,
+        item: str = "cloud-compute-unit",
+        amount_usd: float = 25.0,
+        tx_kind: str = "user",
     ) -> dict[str, Any]:
         order_info = self.supervisor.get_process_info("demo-order-api")
         url = f"{order_info['url']}/orders"
@@ -129,6 +145,7 @@ class LiveLabMonitor:
             record = {
                 "timestamp": ts,
                 "ok": ok,
+                "tx_kind": tx_kind,
                 "http_status": resp.status_code,
                 "duration_ms": duration_ms,
                 "item": item,
@@ -141,6 +158,7 @@ class LiveLabMonitor:
             record = {
                 "timestamp": ts,
                 "ok": False,
+                "tx_kind": tx_kind,
                 "http_status": None,
                 "duration_ms": duration_ms,
                 "item": item,
@@ -153,6 +171,7 @@ class LiveLabMonitor:
             record = {
                 "timestamp": ts,
                 "ok": False,
+                "tx_kind": tx_kind,
                 "http_status": None,
                 "duration_ms": duration_ms,
                 "item": item,
@@ -161,15 +180,38 @@ class LiveLabMonitor:
                 "error_class": "connect_error",
             }
 
+        bucket = self._tx_counts_by_kind.setdefault(tx_kind, {"success": 0, "failed": 0})
         if record["ok"]:
-            self._tx_counts["success"] += 1
+            bucket["success"] += 1
+            if tx_kind != "verification":
+                self._tx_counts["success"] += 1
         else:
-            self._tx_counts["failed"] += 1
+            bucket["failed"] += 1
+            if tx_kind != "verification":
+                self._tx_counts["failed"] += 1
         self._tx_history.append(record)
         return record
 
+    async def run_cycle(self) -> dict[str, Any]:
+        probes = await self.probe_all()
+        resources = await asyncio.to_thread(
+            lambda: [
+                get_process_resources(self.supervisor, "demo-order-api"),
+                get_process_resources(self.supervisor, "demo-payment-worker"),
+            ]
+        )
+        self.detector.evaluate_cycle(
+            lab_active=self.lab_active,
+            probes=probes,
+            probe_histories={k: list(v) for k, v in self._probe_history.items()},
+            recent_txs=list(self._tx_history)[::-1],
+            logs=self.supervisor.get_logs(limit=20),
+            resources=resources,
+        )
+        return probes
+
     async def verify_recovery(
-        self, consecutive_required: int = 3, timeout_seconds: float = 10.0
+        self, consecutive_required: int = 3, timeout_seconds: float = 15.0
     ) -> dict[str, Any]:
         """
         Independent recovery verification:
@@ -186,7 +228,9 @@ class LiveLabMonitor:
         while time.monotonic() < deadline and consecutive_ok < consecutive_required:
             pay_probe = await self.probe_service("demo-payment-worker")
             ord_probe = await self.probe_service("demo-order-api")
-            tx_res = await self.execute_synthetic_order(item="recovery-probe-order", amount_usd=1.0)
+            tx_res = await self.execute_synthetic_order(
+                item="recovery-probe-order", amount_usd=1.0, tx_kind="verification"
+            )
 
             cycle_ok = bool(pay_probe["ok"] and ord_probe["ok"] and tx_res["ok"])
             checks.append(
@@ -229,6 +273,7 @@ class LiveLabMonitor:
             ),
         }
         self._last_verification = report
+        self.detector.record_verification_outcome(report)
         return report
 
     def get_snapshot(self) -> dict[str, Any]:
@@ -242,9 +287,18 @@ class LiveLabMonitor:
                 if hist
                 else None
             )
+            op_state = self.detector.classify_service_state(
+                service=name,
+                process_alive=info["process_alive"],
+                probe=latest,
+                lab_active=self.lab_active,
+            )
+            res = get_process_resources(self.supervisor, name)
+            base = self.detector.get_baseline_status(name)
             services_out.append(
                 {
                     **info,
+                    "operational_state": op_state,
                     "readiness_ok": latest["ok"] if latest else False,
                     "http_status": latest["http_status"] if latest else None,
                     "latency_ms": latest["latency_ms"] if latest else None,
@@ -254,20 +308,35 @@ class LiveLabMonitor:
                     "observation_window_size": len(hist),
                     "probe_success_count": self._probe_counts[name]["success"],
                     "probe_failed_count": self._probe_counts[name]["failed"],
-                    "cpu_pct": None,
+                    "baseline": base,
+                    "cpu_pct": res.get("cpu_pct"),
+                    "memory_mib": res.get("memory_mib"),
                     "memory_pct": None,
-                    "metrics_note": "CPU/Memory unavailable (not measured in local subprocess mode)",
+                    "metrics_note": res.get("note", "N/A"),
                 }
             )
 
         last_tx = self._tx_history[-1] if self._tx_history else None
         tx_avail = bool(last_tx["ok"]) if last_tx else services_out[0]["readiness_ok"] and services_out[1]["readiness_ok"]
+        incidents_list = [
+            i.model_dump() for i in reversed(list(self.detector.incidents.values()))
+        ]
+        active_inc = next(
+            (i for i in incidents_list if i["status"] in ("open", "recovering", "reopened")),
+            None,
+        )
 
         return {
+            "lab_active": self.lab_active,
+            "telemetry_stale": self.detector.is_telemetry_stale(),
             "services": services_out,
             "transaction_availability": tx_avail,
             "transaction_counts": dict(self._tx_counts),
+            "transactions_by_kind": dict(self._tx_counts_by_kind),
             "recent_transactions": list(self._tx_history)[-10:][::-1],
             "logs": self.supervisor.get_logs(limit=40),
             "last_verification": self._last_verification,
+            "incidents": incidents_list[:15],
+            "active_incident": active_inc,
+            "operational_metrics": self.detector.get_metrics_summary(),
         }

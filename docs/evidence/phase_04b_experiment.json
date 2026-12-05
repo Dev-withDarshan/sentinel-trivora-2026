@@ -1,0 +1,494 @@
+{
+  "healthy_observation_60s": {
+    "metrics": {
+      "healthy_probes_observed": 40,
+      "false_positives_during_healthy": 0,
+      "duplicate_alerts_suppressed": 0,
+      "detection_delays_ms": [],
+      "mean_time_to_detect_ms": null,
+      "total_incidents": 0,
+      "resolved_incidents": 0
+    },
+    "baselines": {
+      "demo-order-api": {
+        "state": "ready",
+        "sample_count": 38,
+        "required_samples": 10,
+        "median_ms": 4.03,
+        "mad_ms": 0.15
+      },
+      "demo-payment-worker": {
+        "state": "ready",
+        "sample_count": 38,
+        "required_samples": 10,
+        "median_ms": 3.71,
+        "mad_ms": 0.16
+      }
+    },
+    "pre_orders": [
+      {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 11.33
+      },
+      {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 6.62
+      },
+      {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 5.94
+      }
+    ]
+  },
+  "trials": [
+    {
+      "trial": 1,
+      "incident_id": "LIVE-INC-BB7EA8",
+      "first_observed_failure_at": "2026-12-05T10:39:36.062399+00:00",
+      "detected_at": "2026-12-05T10:39:37.076251+00:00",
+      "detection_delay_ms": 2134.65,
+      "outage_order": {
+        "ok": false,
+        "http_status": 502,
+        "error_class": "payment_worker_unreachable",
+        "duration_ms": 1505.9
+      },
+      "duplicate_alerts_suppressed": 2,
+      "new_incidents_created_during_outage": 1,
+      "verification": {
+        "verified": true,
+        "consecutive_passed": 3,
+        "consecutive_required": 3,
+        "summary": "Recovery independently verified (3/3 consecutive full-stack HTTP + transaction checks passed)."
+      },
+      "final_incident_status": "resolved",
+      "post_recovery_order": {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 6.45
+      },
+      "sample_evidence": {
+        "incident_id": "LIVE-INC-BB7EA8",
+        "causal_graph": {
+          "suspected_origin": "demo-payment-worker",
+          "nodes": [
+            {
+              "id": "demo-payment-worker",
+              "role": "origin",
+              "observed_ok": false
+            },
+            {
+              "id": "demo-order-api",
+              "role": "downstream_caller",
+              "observed_ok": true
+            },
+            {
+              "id": "customer-checkout-transactions",
+              "role": "business_function",
+              "observed_ok": false
+            }
+          ],
+          "edges": [
+            {
+              "from": "demo-order-api",
+              "to": "demo-payment-worker",
+              "relationship": "architectural_dependency",
+              "confirmed": true,
+              "supporting_evidence_ids": [
+                "ev-probe-demo-order-api-3bef26",
+                "ev-probe-demo-payment-worker-5c7e3f"
+              ]
+            },
+            {
+              "from": "demo-payment-worker",
+              "to": "demo-order-api",
+              "relationship": "inferred_causal_impact",
+              "confirmed": true,
+              "note": "Observed Payment Worker unreachability correlates with Order API downstream failure.",
+              "supporting_evidence_ids": [
+                "ev-probe-demo-order-api-3bef26",
+                "ev-probe-demo-payment-worker-5c7e3f",
+                "ev-tx-fdf515"
+              ]
+            },
+            {
+              "from": "demo-order-api",
+              "to": "customer-checkout-transactions",
+              "relationship": "inferred_causal_impact",
+              "confirmed": true,
+              "note": "Synthetic/customer POST /orders transactions returning 502/504.",
+              "supporting_evidence_ids": [
+                "ev-probe-demo-order-api-3bef26",
+                "ev-probe-demo-payment-worker-5c7e3f",
+                "ev-tx-fdf515"
+              ]
+            }
+          ]
+        },
+        "evidence_snapshot": {
+          "schema_version": "1.0.0",
+          "incident_id": "LIVE-INC-BB7EA8",
+          "generated_at": "2026-12-05T10:39:44.647245+00:00",
+          "observation_window": {
+            "sample_counts": {
+              "demo-order-api": 30,
+              "demo-payment-worker": 30
+            },
+            "recent_transactions_count": 4
+          },
+          "evidence_records": [
+            {
+              "evidence_id": "ev-probe-demo-order-api-3bef26",
+              "source_provenance": "live_monitor:demo-order-api/healthz",
+              "timestamp": "2026-12-05T10:39:43.642815+00:00",
+              "kind": "http_probe",
+              "summary": "demo-order-api /healthz -> status=200 error_class=ok lat=4.51ms",
+              "data": {
+                "timestamp": "2026-12-05T10:39:43.642815+00:00",
+                "http_status": 200,
+                "latency_ms": 4.51,
+                "ok": true,
+                "error_class": "ok"
+              }
+            },
+            {
+              "evidence_id": "ev-probe-demo-payment-worker-5c7e3f",
+              "source_provenance": "live_monitor:demo-payment-worker/healthz",
+              "timestamp": "2026-12-05T10:39:43.643586+00:00",
+              "kind": "http_probe",
+              "summary": "demo-payment-worker /healthz -> status=None error_class=connect_error lat=1002.99ms",
+              "data": {
+                "timestamp": "2026-12-05T10:39:43.643586+00:00",
+                "http_status": null,
+                "latency_ms": 1002.99,
+                "ok": false,
+                "error_class": "connect_error"
+              }
+            },
+            {
+              "evidence_id": "ev-tx-fdf515",
+              "source_provenance": "live_monitor:demo-order-api/orders",
+              "timestamp": "2026-12-05T10:39:37.225532+00:00",
+              "kind": "transaction",
+              "summary": "POST /orders (user) -> status=502 error_class=payment_worker_unreachable (1505.9ms)",
+              "data": {
+                "http_status": 502,
+                "ok": false,
+                "duration_ms": 1505.9,
+                "error_class": "payment_worker_unreachable"
+              }
+            },
+            {
+              "evidence_id": "ev-tx-e976d6",
+              "source_provenance": "live_monitor:demo-order-api/orders",
+              "timestamp": "2026-12-05T10:39:34.925483+00:00",
+              "kind": "transaction",
+              "summary": "POST /orders (user) -> status=200 error_class=ok (5.94ms)",
+              "data": {
+                "http_status": 200,
+                "ok": true,
+                "duration_ms": 5.94,
+                "error_class": "ok"
+              }
+            },
+            {
+              "evidence_id": "ev-tx-9e7fa4",
+              "source_provenance": "live_monitor:demo-order-api/orders",
+              "timestamp": "2026-12-05T10:39:34.902993+00:00",
+              "kind": "transaction",
+              "summary": "POST /orders (user) -> status=200 error_class=ok (6.62ms)",
+              "data": {
+                "http_status": 200,
+                "ok": true,
+                "duration_ms": 6.62,
+                "error_class": "ok"
+              }
+            },
+            {
+              "evidence_id": "ev-tx-4e7fd2",
+              "source_provenance": "live_monitor:demo-order-api/orders",
+              "timestamp": "2026-12-05T10:39:34.886791+00:00",
+              "kind": "transaction",
+              "summary": "POST /orders (user) -> status=200 error_class=ok (11.33ms)",
+              "data": {
+                "http_status": 200,
+                "ok": true,
+                "duration_ms": 11.33,
+                "error_class": "ok"
+              }
+            }
+          ],
+          "http_probes": [
+            {
+              "service": "demo-order-api",
+              "timestamp": "2026-12-05T10:39:43.642815+00:00",
+              "http_status": 200,
+              "latency_ms": 4.51,
+              "ok": true,
+              "error_class": "ok"
+            },
+            {
+              "service": "demo-payment-worker",
+              "timestamp": "2026-12-05T10:39:43.643586+00:00",
+              "http_status": null,
+              "latency_ms": 1002.99,
+              "ok": false,
+              "error_class": "connect_error"
+            }
+          ],
+          "error_classifications": [
+            "connect_error",
+            "payment_worker_unreachable"
+          ],
+          "observed_status_codes": [
+            200,
+            502
+          ],
+          "latency_stats": {
+            "min_ms": 3.41,
+            "median_ms": 4.0,
+            "max_ms": 1017.06,
+            "sample_count": 20
+          },
+          "sample_counts": {
+            "demo-order-api": 30,
+            "demo-payment-worker": 30
+          },
+          "sanitized_logs": [
+            {
+              "timestamp": "2026-12-05T10:39:43.222263+00:00",
+              "service": "supervisor",
+              "level": "INFO",
+              "correlation_id": "-",
+              "message": "Started owned subprocess demo-payment-worker pid=13756 port=8002"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:38.729927+00:00",
+              "service": "demo-order-api",
+              "level": "ERROR",
+              "correlation_id": "corr-022c9467",
+              "message": "Payment worker unreachable at http://127.0.0.1:8002 for order_id=ord-9174c17f (1502.78ms)"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.943347+00:00",
+              "service": "supervisor",
+              "level": "WARN",
+              "correlation_id": "-",
+              "message": "Stopped owned subprocess demo-payment-worker pid=18392"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.930205+00:00",
+              "service": "demo-order-api",
+              "level": "INFO",
+              "correlation_id": "corr-bc11a964",
+              "message": "Order ord-a2645696 completed item=cloud-compute-unit amount=25.00 tx=tx-mock-6845391f (3.07ms)"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.928786+00:00",
+              "service": "demo-payment-worker",
+              "level": "INFO",
+              "correlation_id": "corr-bc11a964",
+              "message": "Processed synthetic charge order_id=ord-a2645696 amount_usd=25.00 tx_id=tx-mock-6845391f"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.908294+00:00",
+              "service": "demo-order-api",
+              "level": "INFO",
+              "correlation_id": "corr-297df93b",
+              "message": "Order ord-85142eed completed item=cloud-compute-unit amount=25.00 tx=tx-mock-43c93df0 (3.57ms)"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.906549+00:00",
+              "service": "demo-payment-worker",
+              "level": "INFO",
+              "correlation_id": "corr-297df93b",
+              "message": "Processed synthetic charge order_id=ord-85142eed amount_usd=25.00 tx_id=tx-mock-43c93df0"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.896678+00:00",
+              "service": "demo-order-api",
+              "level": "INFO",
+              "correlation_id": "corr-92b6fda2",
+              "message": "Order ord-f09ef58b completed item=cloud-compute-unit amount=25.00 tx=tx-mock-29b88870 (6.8ms)"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.894519+00:00",
+              "service": "demo-payment-worker",
+              "level": "INFO",
+              "correlation_id": "corr-92b6fda2",
+              "message": "Processed synthetic charge order_id=ord-f09ef58b amount_usd=25.00 tx_id=tx-mock-29b88870"
+            },
+            {
+              "timestamp": "2026-12-05T10:38:34.009896+00:00",
+              "service": "demo-order-api",
+              "level": "INFO",
+              "correlation_id": "-",
+              "message": "Starting demo-order-api on 127.0.0.1:8001 pid=13984 payment_url=http://127.0.0.1:8002"
+            },
+            {
+              "timestamp": "2026-12-05T10:38:33.610438+00:00",
+              "service": "demo-payment-worker",
+              "level": "INFO",
+              "correlation_id": "-",
+              "message": "Starting demo-payment-worker on 127.0.0.1:8002 pid=31236"
+            },
+            {
+              "timestamp": "2026-12-05T10:38:32.443607+00:00",
+              "service": "supervisor",
+              "level": "INFO",
+              "correlation_id": "-",
+              "message": "Started owned subprocess demo-order-api pid=17832 port=8001"
+            },
+            {
+              "timestamp": "2026-12-05T10:38:32.164844+00:00",
+              "service": "supervisor",
+              "level": "INFO",
+              "correlation_id": "-",
+              "message": "Started owned subprocess demo-payment-worker pid=18392 port=8002"
+            }
+          ],
+          "dependency_relationships": [
+            {
+              "service": "demo-order-api",
+              "depends_on": [
+                "demo-payment-worker"
+              ]
+            }
+          ],
+          "transaction_outcomes": [
+            {
+              "timestamp": "2026-12-05T10:39:37.225532+00:00",
+              "ok": false,
+              "http_status": 502,
+              "duration_ms": 1505.9,
+              "error_class": "payment_worker_unreachable",
+              "tx_kind": "user"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.925483+00:00",
+              "ok": true,
+              "http_status": 200,
+              "duration_ms": 5.94,
+              "error_class": "ok",
+              "tx_kind": "user"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.902993+00:00",
+              "ok": true,
+              "http_status": 200,
+              "duration_ms": 6.62,
+              "error_class": "ok",
+              "tx_kind": "user"
+            },
+            {
+              "timestamp": "2026-12-05T10:39:34.886791+00:00",
+              "ok": true,
+              "http_status": 200,
+              "duration_ms": 11.33,
+              "error_class": "ok",
+              "tx_kind": "user"
+            }
+          ],
+          "resource_measurements": [
+            {
+              "service": "demo-order-api",
+              "timestamp": "2026-12-05T10:39:44.646859+00:00",
+              "available": false,
+              "cpu_pct": null,
+              "memory_mib": null,
+              "pid": 17832,
+              "note": "N/A (psutil not installed; awaiting dependency approval)"
+            },
+            {
+              "service": "demo-payment-worker",
+              "timestamp": "2026-12-05T10:39:44.646887+00:00",
+              "available": false,
+              "cpu_pct": null,
+              "memory_mib": null,
+              "pid": 13756,
+              "note": "N/A (psutil not installed; awaiting dependency approval)"
+            }
+          ],
+          "missing_observations": [
+            "Process CPU/memory metrics unavailable (psutil not installed)"
+          ],
+          "uncertainties": [
+            "Root cause is inferred from observable HTTP probes, transaction errors, and sanitized logs; internal process state is not directly inspected."
+          ]
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "incident_id": "LIVE-INC-9F57AB",
+      "first_observed_failure_at": "2026-12-05T10:39:49.177977+00:00",
+      "detected_at": "2026-12-05T10:39:50.185425+00:00",
+      "detection_delay_ms": 2289.17,
+      "outage_order": {
+        "ok": false,
+        "http_status": 502,
+        "error_class": "payment_worker_unreachable",
+        "duration_ms": 1507.15
+      },
+      "duplicate_alerts_suppressed": 2,
+      "new_incidents_created_during_outage": 1,
+      "verification": {
+        "verified": true,
+        "consecutive_passed": 3,
+        "consecutive_required": 3,
+        "summary": "Recovery independently verified (3/3 consecutive full-stack HTTP + transaction checks passed)."
+      },
+      "final_incident_status": "resolved",
+      "post_recovery_order": {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 7.92
+      },
+      "sample_evidence": null
+    },
+    {
+      "trial": 3,
+      "incident_id": "LIVE-INC-40211E",
+      "first_observed_failure_at": "2026-12-05T10:40:02.254164+00:00",
+      "detected_at": "2026-12-05T10:40:03.261725+00:00",
+      "detection_delay_ms": 1844.7,
+      "outage_order": {
+        "ok": false,
+        "http_status": 502,
+        "error_class": "payment_worker_unreachable",
+        "duration_ms": 1509.22
+      },
+      "duplicate_alerts_suppressed": 2,
+      "new_incidents_created_during_outage": 1,
+      "verification": {
+        "verified": true,
+        "consecutive_passed": 3,
+        "consecutive_required": 3,
+        "summary": "Recovery independently verified (3/3 consecutive full-stack HTTP + transaction checks passed)."
+      },
+      "final_incident_status": "resolved",
+      "post_recovery_order": {
+        "ok": true,
+        "http_status": 200,
+        "duration_ms": 5.99
+      },
+      "sample_evidence": null
+    }
+  ],
+  "final_operational_metrics": {
+    "healthy_probes_observed": 43,
+    "false_positives_during_healthy": 0,
+    "duplicate_alerts_suppressed": 9,
+    "detection_delays_ms": [
+      2134.65,
+      2289.17,
+      1844.7
+    ],
+    "mean_time_to_detect_ms": 2089.51,
+    "total_incidents": 3,
+    "resolved_incidents": 3
+  }
+}
