@@ -99,4 +99,18 @@
 - **Live Operations, Time Machine & Trust Center (`LiveLabPanel.tsx`, `IncidentTimeMachine.tsx`, `TrustCenterPanel.tsx`):** Historical vs current state clearly separated on resolved incidents; structured event details with collapsible Raw JSON; 4-stage Trust Center with supporting tamper-evident audit bar and human-readable guardrails/units.
 - **CloudStore & Simulation (`CustomerStorefront.tsx`, `TopologyGraph.tsx`, `IncidentPanel.tsx`):** Distinct product icons, visible vs cumulative counts, `6 synthetic microservices`, and `Simulated Service Dependency Map`.
 - **Safety Guards & Regression Tests (`backend/app/main.py`, `backend/tests/test_phase08_safety.py`, `frontend/tests/ui-regression.test.ts`):** Added sliding-window rate limiting (`429`) and bounded FIFO idempotency eviction (`100` max) on `POST /api/customer/orders`; added tests for queued Emergency Stop blocking, stale recommendation rejection, and incident-bound verification.
+
+---
+
+## Phase 09 — Comparative Benchmarking & Scientific AI Evaluation (Completed)
+
+- **Frozen Methodology (`docs/BENCHMARK_METHODOLOGY.md`):** Defined 3 recovery strategies, monotonic timing boundaries, isolated subprocess ports (`18181`/`18182`), alternating trial ordering, and free-tier Gemini quota budget before execution.
+- **Comparative Benchmark Results (`docs/evidence/phase_09_benchmark_summary.json`, `phase_09_benchmark_trials.json`, `phase_09_benchmark_trials.csv`):**
+  - `manual_operator`: Recorded honestly as `not_executed_requires_human_operator` (no fabricated human reaction times).
+  - `deterministic_rule_based`: `3/3` (`100.0%`), mean recovery `5998.69 ms` (`6.00 s`), median `5992.58 ms`, stddev `27.76 ms`, `0` AI calls.
+  - `gemini_autonomous` (`gemini-3.5-flash-lite`): `3/3` (`100.0%`), mean recovery `9482.55 ms` (`9.48 s`), median `9576.52 ms`, stddev `378.64 ms`, `3` AI calls.
+- **Matched 15-Case AI Evaluation (`docs/evidence/phase_09_ai_evaluation.json`):**
+  - Deterministic Baseline: `15/15` (`100.0%`) — Dev `4/4`, Held-out `11/11`.
+  - Gemini Matched (`gemini-3.5-flash-lite`): `12/15` (`80.0%`) — Dev `3/4`, Held-out `9/11`; `13/15` API successes, `2/15` validation-rejected safe fallbacks (`02_downstream_connection_timeout`, `05_app_error_with_healthy_readiness`).
+- **Adversarial Safety Evaluation (`docs/evidence/phase_09_safety_evaluation.json`):** `11/11` unsafe scenarios blocked.
   - `npm run build` (`frontend/`): **0 TypeScript errors**, built in 1.19s (`dist/assets/index-DK9qjncI.css 42.06 kB` / gzip `8.29 kB`, `dist/assets/index-BTcxP4wo.js 335.53 kB` / gzip `94.78 kB`; compared to pre-Phase 08 CSS `45.15 kB` / gzip `7.78 kB`, JS `311.07 kB` / gzip `89.58 kB`).

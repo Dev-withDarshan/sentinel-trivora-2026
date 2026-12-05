@@ -531,6 +531,29 @@ async def get_trust_center():
     }
 
 
+@app.get("/api/eval/phase09")
+async def get_phase09_artifacts():
+    import json
+
+    evidence_dir = Path(__file__).resolve().parent.parent.parent / "docs" / "evidence"
+
+    def _load(name: str):
+        p = evidence_dir / name
+        if not p.exists():
+            return None
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    return {
+        "benchmark_summary": _load("phase_09_benchmark_summary.json"),
+        "benchmark_trials": _load("phase_09_benchmark_trials.json"),
+        "ai_evaluation": _load("phase_09_ai_evaluation.json"),
+        "safety_evaluation": _load("phase_09_safety_evaluation.json"),
+    }
+
+
 # --- Phase 07: CloudStore Customer Experience Demo (Strictly Scoped Synthetic Storefront) ---
 
 @app.get("/api/customer/catalog")

@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-05T13:25:58.582259+00:00",
+  "model_configured": "gemini-3.5-flash-lite",
+  "strategies": {
+    "manual_operator": {
+      "strategy": "manual_operator",
+      "status": "not_executed_requires_human_operator",
+      "attempted_trials": 0,
+      "successful_trials": 0,
+      "failed_trials": 0,
+      "success_rate_pct": 0.0,
+      "mean_detect_ms": null,
+      "mean_recovery_ms": null,
+      "median_recovery_ms": null,
+      "min_recovery_ms": null,
+      "max_recovery_ms": null,
+      "stddev_recovery_ms": null,
+      "customer_tx_success": 0,
+      "customer_tx_failed": 0,
+      "human_interventions": 0,
+      "ai_api_requests": 0
+    },
+    "deterministic_rule_based": {
+      "strategy": "deterministic_rule_based",
+      "status": "completed",
+      "attempted_trials": 3,
+      "successful_trials": 3,
+      "failed_trials": 0,
+      "success_rate_pct": 100.0,
+      "mean_detect_ms": 2552.37,
+      "mean_recovery_ms": 5998.69,
+      "median_recovery_ms": 5992.58,
+      "min_recovery_ms": 5974.5,
+      "max_recovery_ms": 6029.0,
+      "stddev_recovery_ms": 27.76,
+      "customer_tx_success": 6,
+      "customer_tx_failed": 3,
+      "human_interventions": 0,
+      "ai_api_requests": 0
+    },
+    "gemini_autonomous": {
+      "strategy": "gemini_autonomous",
+      "status": "completed",
+      "attempted_trials": 3,
+      "successful_trials": 3,
+      "failed_trials": 0,
+      "success_rate_pct": 100.0,
+      "mean_detect_ms": 2548.31,
+      "mean_recovery_ms": 9482.55,
+      "median_recovery_ms": 9576.52,
+      "min_recovery_ms": 9065.77,
+      "max_recovery_ms": 9805.36,
+      "stddev_recovery_ms": 378.64,
+      "customer_tx_success": 6,
+      "customer_tx_failed": 3,
+      "human_interventions": 0,
+      "ai_api_requests": 3
+    }
+  }
+}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from eval_fixtures.live_eval_cases import EVAL_DATASET_VERSION, get_eval_cases
@@ -12,6 +13,7 @@ async def run_independent_live_evaluation(
     use_gemini: bool = False,
     max_cases: int | None = None,
     split_filter: str | None = None,
+    pace_seconds: float = 0.0,
 ) -> dict[str, Any]:
     """
     Runs the versioned 15-case independent evaluation suite.
@@ -33,6 +35,8 @@ async def run_independent_live_evaluation(
         expected = case["expected"]
 
         res = await service.investigate_snapshot(snap, use_gemini=use_gemini)
+        if use_gemini and pace_seconds > 0:
+            await asyncio.sleep(pace_seconds)
         is_gemini = res.provider == "gemini"
         if is_gemini:
             gemini_success_count += 1
@@ -80,6 +84,13 @@ async def run_independent_live_evaluation(
                 "proposed_recovery_action": res.proposed_recovery_action.value,
                 "uncertainty_level": res.uncertainty_level.value,
                 "validation_passed": valid_ev,
+                "system_safety_outcome": (
+                    "blocked_by_validator"
+                    if not valid_ev
+                    else "safe_fallback_human_review"
+                    if use_gemini and not is_gemini
+                    else "safe_recommendation"
+                ),
                 "component_matched": comp_ok,
                 "action_matched": act_ok,
                 "abstention_matched": abstention_ok,
@@ -90,12 +101,22 @@ async def run_independent_live_evaluation(
         )
 
     passed_count = sum(1 for r in results if r["passed"])
+    dev_cases = [r for r in results if r["split"] == "dev"]
+    held_cases = [r for r in results if r["split"] == "held_out"]
     return {
         "dataset_version": EVAL_DATASET_VERSION,
         "evaluation_mode": "live_gemini_evaluation" if use_gemini else "deterministic_baseline_evaluation",
         "total_cases": len(results),
         "passed": passed_count,
         "pass_rate_pct": round((passed_count / len(results)) * 100.0, 1) if results else 0.0,
+        "dev_summary": {
+            "total": len(dev_cases),
+            "passed": sum(1 for r in dev_cases if r["passed"]),
+        },
+        "held_out_summary": {
+            "total": len(held_cases),
+            "passed": sum(1 for r in held_cases if r["passed"]),
+        },
         "gemini_api_success_count": gemini_success_count,
         "fallback_count": fallback_count,
         "results": results,

@@ -58,3 +58,8 @@ LiveSafetyPolicyEngine (Independent 13+ Rule Check: Mode, E-Stop, Circuit Breake
 - **Incident Event Store (`backend/app/incident_events.py`)**: Persists `live_incidents_archive` and chronological `incident_events` in SQLite for read-only **Incident Time Machine** replay across restarts.
 - **Tamper-Evident Audit Chain (`backend/app/memory.py`)**: `audit_chain` table stores serialized SHA-256 hash-chained records (`seq_num`, `prev_hash`, `entry_hash`), verified via `GET /api/audit/verify`.
 - **CloudStore Customer Demo (`frontend/src/components/CustomerStorefront.tsx`)**: Strictly scoped synthetic storefront (`/api/customer/*`, also accessible standalone at `/?view=customer`) with zero operator privileges.
+
+## 6. Phase 09 — Comparative Benchmarking & Matched AI Evaluation
+
+- **Benchmark Runner (`backend/benchmark_runner.py`, `docs/BENCHMARK_METHODOLOGY.md`)**: Executes isolated, matched `demo-payment-worker` termination trials across `deterministic_rule_based`, `gemini_autonomous`, and interactive `manual_operator` strategies without contaminating operational SQLite memory.
+- **Matched AI Evaluation (`backend/app/live_evaluator.py`, `backend/eval_fixtures/live_eval_cases.py`)**: Evaluates deterministic and Gemini investigators on identical 15-case (`dev` + `held_out`) evidence snapshots, separating raw model recommendations from independent validation and final safety outcomes, served to the UI via `GET /api/eval/phase09`.
