@@ -1,70 +1,132 @@
-# Sentinel AI — Architecture & AI Design
+# Sentinel AI — Architecture & AI Design (`docs/ARCHITECTURE.md`)
 
-## 1. Closed-Loop Self-Healing Architecture
+This document describes both the **implemented and verified local/container architecture** and the **prepared (not yet deployed) Google Cloud Run architecture**.
 
-```
-ClusterSimulator (6 Services, Logs, Dependency Propagation)
-        │
-        ▼ (1.5s Telemetry Tick + WebSocket Broadcast)
-AnomalyDetector (Z-Score + Thresholds + Predictive Slope)
-        │
-        ▼ (Correlated Root Anomaly)
-GeminiInvestigator (Log Sanitization + Memory Lookup + Gemini Structured JSON / Fallback)
-        │
-        ▼ (DiagnosisResult + Ranked RecoveryActions)
-SafetyPolicyEngine (Independent Guardrails: Risk Tier, Cooldown, Max Retries)
-        ├── LOW RISK (Autonomous) ──► Execute Recovery Action
-        └── HIGH RISK / Assisted  ──► Human Approval Gate (UI) ──► Execute / Reject
-                                              │
-                                              ▼
-                                 Post-Recovery Verifier (SLA Check)
-                                              │
-                                              ▼
-                                 IncidentMemoryStore (SQLite) + Audit Log
+---
+
+## 1. Overall System Architecture (Implemented)
+
+```mermaid
+flowchart TD
+  UI["Mission Control React UI (Vite + Tailwind)"] -->|"HTTP / WebSocket"| API["FastAPI Control Plane (uvicorn)"]
+  Cust["CloudStore Storefront (/?view=customer)"] -->|"POST /api/customer/orders"| API
+  API -->|"Control + Telemetry"| Mon["LiveLabMonitor + LiveAnomalyDetector"]
+  API -->|"Synthetic 6-Node Sandbox"| Sim["ClusterSimulator (Separate Synthetic State)"]
+  Mon -->|"Start / Stop / Restart"| Sup["ProcessSupervisor (Allowlisted Subprocesses)"]
+  Sup -->|"127.0.0.1:8001"| Order["Demo Order API"]
+  Sup -->|"127.0.0.1:8002"| Pay["Demo Payment Worker"]
+  Mon -->|"Sanitized EvidenceSnapshot"| Inv["LiveInvestigationService (Gemini / Baseline)"]
+  Inv -->|"Validated Proposal"| Pol["LiveSafetyPolicyEngine (Observe / Copilot / Autonomous)"]
+  Pol -->|"Authorized Restart"| Sup
+  API -->|"Archive + SHA-256 Chain"| DB["SQLite (sentinel_memory.db / /tmp)"]
 ```
 
-## 2. Generative AI Integration & Safeguards
+---
 
-- **Model**: `gemini-2.5-flash` via `google-genai` SDK using `response_schema` for strict Pydantic-validated JSON output.
-- **Prompt-Injection Defense**: Operational logs are untrusted data; `GeminiInvestigator.sanitize_text()` strips override directives and bounds length before prompt assembly.
-- **Independent Safety Layer**: The AI never executes actions directly. Every proposed `RecoveryAction` is evaluated by `SafetyPolicyEngine` (`backend/app/safety.py`) which enforces:
-  - High-risk actions (`rollback_deployment`, `reset_db_pool`) always require human approval.
-  - Per-service cooldowns prevent remediation thrashing.
-  - Max autonomous attempts (`2`) escalate to on-call engineers if verification fails.
-- **Reproducible Evaluation**: `backend/app/evaluator.py` benchmarks 5 deterministic chaos scenarios against the investigation and policy pipeline.
+## 2. Real Service Dependency Topology (Implemented)
 
-## 3. Google Cloud Architecture & Cost Decisions
-
-- **Single-Container Cloud Run (`Dockerfile`)**: Multi-stage build compiles the React/Vite bundle into `frontend/dist` and serves both the FastAPI REST/WebSocket API and static UI from one `uvicorn` process on port `8080`.
-- **Cost Efficiency**: Configured with `--min-instances 0`, `--max-instances 3`, `512Mi` RAM, and `1 vCPU`, keeping idle cost at `$0` while scaling automatically during demos or traffic bursts.
-
-## 4. Phase 06 — Guarded Autonomous Live Recovery (`live_recovery.py`)
-
-```
-LiveAnomalyDetector (DETECTED)
-        │
-        ▼
-LiveInvestigationService (Gemini / Deterministic Fallback + Evidence Validator)
-        │
-        ▼
-LiveSafetyPolicyEngine (Independent 13+ Rule Check: Mode, E-Stop, Circuit Breaker, Fresh Probe, Cooldown)
-        ├── OBSERVE  ──► BLOCKED (Monitoring & investigation only)
-        ├── COPILOT  ──► AWAITING_APPROVAL (Bound to incident + investigation + evidence_hash + TTL)
-        └── AUTONOMOUS ► EXECUTING (ProcessSupervisor.restart_service) ──► VERIFYING (3/3 HTTP+Txns) ──► RESOLVED / ESCALATED
+```mermaid
+flowchart LR
+  Customer["Customer Orders (/api/customer/orders)"] -->|"HTTP POST"| OrderAPI["demo-order-api (127.0.0.1:8001)"]
+  OrderAPI -->|"HTTP POST /charge"| PayWorker["demo-payment-worker (127.0.0.1:8002)"]
+  ProbeOrder["LiveLabMonitor /healthz Probe"] -->|"GET"| OrderAPI
+  ProbePay["LiveLabMonitor /healthz Probe"] -->|"GET"| PayWorker
 ```
 
-## 5. Phase 07 — Time Machine, Trust Center & CloudStore
+---
 
-- **Incident Event Store (`backend/app/incident_events.py`)**: Persists `live_incidents_archive` and chronological `incident_events` in SQLite for read-only **Incident Time Machine** replay across restarts.
-- **Tamper-Evident Audit Chain (`backend/app/memory.py`)**: `audit_chain` table stores serialized SHA-256 hash-chained records (`seq_num`, `prev_hash`, `entry_hash`), verified via `GET /api/audit/verify`.
-- **CloudStore Customer Demo (`frontend/src/components/CustomerStorefront.tsx`)**: Strictly scoped synthetic storefront (`/api/customer/*`, also accessible standalone at `/?view=customer`) with zero operator privileges.
+## 3. Autonomous Recovery Workflow (Implemented)
 
-## 6. Phase 09 — Comparative Benchmarking & Matched AI Evaluation
+```mermaid
+flowchart TD
+  Start["Controlled Worker Termination"] --> Probe["2 Consecutive Probe Failures"]
+  Probe --> Detect["DETECTED (Incident Opened)"]
+  Detect --> Inv["INVESTIGATING (EvidenceSnapshot + Gemini)"]
+  Inv --> Val["INVESTIGATION_VALIDATED (Schema + Evidence IDs)"]
+  Val --> Pol["POLICY_CHECKING (Independent Safety Engine)"]
+  Pol -->|"OBSERVE"| Obs["BLOCKED (Observe Only)"]
+  Pol -->|"COPILOT"| Cop["AWAITING_APPROVAL (TTL + Hash Bound)"]
+  Pol -->|"AUTONOMOUS + Validated"| Exec["EXECUTING (Restart demo-payment-worker)"]
+  Cop -->|"Operator Approves"| Exec
+  Exec --> Ver["VERIFYING (3 Consecutive Health + Order Checks)"]
+  Ver -->|"3/3 Pass"| Res["RESOLVED"]
+  Ver -->|"Any Check Fails"| Esc["ESCALATED (Circuit Breaker Updated)"]
+```
 
-- **Benchmark Runner (`backend/benchmark_runner.py`, `docs/BENCHMARK_METHODOLOGY.md`)**: Executes isolated, matched `demo-payment-worker` termination trials across `deterministic_rule_based`, `gemini_autonomous`, and interactive `manual_operator` strategies without contaminating operational SQLite memory.
-- **Matched AI Evaluation (`backend/app/live_evaluator.py`, `backend/eval_fixtures/live_eval_cases.py`)**: Evaluates deterministic and Gemini investigators on identical 15-case (`dev` + `held_out`) evidence snapshots, separating raw model recommendations from independent validation and final safety outcomes, served to the UI via `GET /api/eval/phase09`.
+---
 
-## 7. Phase 10A — Cloud Run Deployment Readiness
+## 4. Gemini Evidence-Grounded Investigation (Implemented)
 
-- **Hardened Single-Container Build (`Dockerfile`, `.dockerignore`)**: Multi-stage `node:22-alpine` + non-root `python:3.12-slim` image running 1 Uvicorn worker bound to `${PORT:-8080}` with `SENTINEL_ENV=cloud`, `/docs` disabled, restricted CORS, and `/tmp/sentinel_memory.db`.
-- **IAM & Secret Governance (`deploy-gcp.ps1`, `cloudbuild.yaml`, `docs/CLOUD_DEPLOYMENT.md`)**: Enforces `--no-allow-unauthenticated`, `--max-instances 1`, `--min-instances 0`, and Google Secret Manager injection for `GEMINI_API_KEY` and `SENTINEL_OPERATOR_TOKEN`.
+```mermaid
+sequenceDiagram
+  participant M as LiveLabMonitor
+  participant S as Sanitizer & Snapshot Builder
+  participant G as Gemini API (gemini-3.5-flash-lite)
+  participant V as Strict Validator
+  M->>S: Collect probes, transactions, sanitized logs, psutil metrics
+  S->>S: Strip secrets, neutralize prompt injection, assign ev-* IDs
+  S->>G: Send EvidenceSnapshot + LiveActionType schema
+  G-->>V: Structured JSON proposal + cited ev-* IDs
+  V->>V: Verify Pydantic schema, allowlisted target, and exact ev-* IDs
+  alt Validation Passed
+    V-->>M: Validated LiveInvestigationResult (provider=gemini)
+  else API Error or Validation Rejected
+    V-->>M: Explicit fallback (autonomous execution blocked; human review required)
+  end
+```
+
+---
+
+## 5. Independent Recovery Authorization (Implemented)
+
+```mermaid
+flowchart TD
+  Prop["AI Proposal (Read-Only Recommendation)"] --> EStop{"Emergency Stop Inactive?"}
+  EStop -->|"No"| Deny["DENY ALL"]
+  EStop -->|"Yes"| CB{"Circuit Breaker Closed?"}
+  CB -->|"No"| Deny
+  CB -->|"Yes"| Allowlist{"Action & Target Allowlisted?"}
+  Allowlist -->|"No"| Deny
+  Allowlist -->|"Yes"| Probe{"Fresh Probe Confirms Unhealthy?"}
+  Probe -->|"No"| Deny
+  Probe -->|"Yes"| Mode{"Operating Mode?"}
+  Mode -->|"OBSERVE"| Deny
+  Mode -->|"COPILOT"| Hold["HOLD FOR OPERATOR APPROVAL"]
+  Mode -->|"AUTONOMOUS"| GemCheck{"provider == gemini & Validated?"}
+  GemCheck -->|"No"| Deny
+  GemCheck -->|"Yes"| Allow["ALLOW AUTHORIZED RESTART"]
+```
+
+---
+
+## 6. Incident Replay & Audit Persistence (Implemented)
+
+```mermaid
+flowchart LR
+  Lifecycle["Incident Lifecycle Events"] -->|"Chronological Append"| Events["incident_events (SQLite)"]
+  Lifecycle -->|"Snapshot Archive"| Archive["live_incidents_archive (SQLite)"]
+  Governance["Auth, Policy, & Recovery Decisions"] -->|"SHA-256(prev_hash + payload)"| Chain["audit_chain (SQLite)"]
+  Events -->|"Read-Only GET /api/live-lab/replay/*"| TM["Incident Time Machine UI"]
+  Chain -->|"GET /api/audit/verify"| TC["Recovery Trust Center UI"]
+```
+
+---
+
+## 7. Proposed Google Cloud Deployment (PREPARED — NOT DEPLOYED)
+
+> **Status:** Container image verified locally (`sentinel-ai:phase10a-test`), deployment scripts and runbook prepared; **live Cloud Run deployment is blocked because the owner's Cloud Billing account is inactive.**
+
+```mermaid
+flowchart TD
+  User["Operator / Judge Browser"] -->|"gcloud run services proxy (IAM Auth)"| CR["Cloud Run Service: sentinel-ai (PREPARED - NOT DEPLOYED)"]
+  SM["Google Secret Manager (GEMINI_API_KEY, SENTINEL_OPERATOR_TOKEN)"] -->|"Runtime Secrets"| CR
+  AR["Artifact Registry (us-central1 Docker Image)"] -->|"Image Pull"| CR
+  subgraph Container["Single Linux Container (python:3.12-slim, Non-Root, 1 Uvicorn Worker)"]
+    FE["Compiled React UI (frontend/dist)"]
+    BE["FastAPI Control Plane (:8080, /docs disabled)"]
+    O["demo-order-api (127.0.0.1:8001)"]
+    P["demo-payment-worker (127.0.0.1:8002)"]
+    TMP["Ephemeral SQLite (/tmp/sentinel_memory.db)"]
+  end
+  CR --- Container
+```

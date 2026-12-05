@@ -123,4 +123,12 @@
   - Multi-stage `node:22-alpine` + `python:3.12-slim` non-root container (`sentinel`), binding `${PORT:-8080}` with 1 Uvicorn worker, `SENTINEL_ENV=cloud` (disables `/docs`, `/redoc`, `/openapi.json`; restricts CORS), and `/tmp/sentinel_memory.db` for Cloud Run writable storage.
   - Updated `cloudbuild.yaml` and `deploy-gcp.ps1` to require explicit `DEPLOY` confirmation, `--no-allow-unauthenticated`, `--max-instances 1`, `--min-instances 0`, and Google Secret Manager (`--set-secrets`).
 - **Local Linux Container Verification:** Built `sentinel-ai:phase10a-test` and verified all 13 checks (`/` `200`, `/docs` `404`, `/api/health` `200`, unauth `403`, auth `200`, both internal subprocesses healthy, pre/post customer orders, controlled worker stop, incident detection, authorized recovery + verification `True`, graceful `docker stop` exit `0`).
+
+---
+
+## Phase 11A — Final Repository & Submission Preparation (Completed)
+
+- **Repository & Secret Hygiene Audit:** Confirmed `.env` is untracked (`ENV_TRACKED=0`), zero real credentials in tracked files or Git history, and `.gitignore`/`.dockerignore` exclude `.venv`, `node_modules`, `dist`, `*.db*`, and logs.
+- **Submission Documentation:** Updated `README.md` and `docs/ARCHITECTURE.md` (7 Mermaid diagrams separating implemented vs. prepared cloud architecture); authored `docs/DEMO_GUIDE.md`, `docs/TECHNICAL_REPORT.md`, and `docs/SUBMISSION_CHECKLIST.md` (with AI tool disclosure).
+- **Local Release Tag:** `v0.9.0-submission-ready-local` (local only; Cloud Run deployment remains blocked by inactive billing).
   - `npm run build` (`frontend/`): **0 TypeScript errors**, built in 1.19s (`dist/assets/index-DK9qjncI.css 42.06 kB` / gzip `8.29 kB`, `dist/assets/index-BTcxP4wo.js 335.53 kB` / gzip `94.78 kB`; compared to pre-Phase 08 CSS `45.15 kB` / gzip `7.78 kB`, JS `311.07 kB` / gzip `89.58 kB`).
