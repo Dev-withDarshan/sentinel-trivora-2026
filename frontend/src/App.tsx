@@ -296,7 +296,7 @@ export default function App() {
   };
 
   const renderSidebarContent = (isMobile = false) => (
-    <div className="flex h-full flex-col justify-between bg-[#0F1622] border-r border-[#222E3D]">
+    <div className="flex h-full flex-col justify-between bg-[#101722] border-r border-[#273444]">
       <div className="p-3 space-y-4">
         {/* Brand */}
         <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
@@ -307,7 +307,7 @@ export default function App() {
                 <div className="text-sm font-semibold tracking-tight text-[#F0F6FC] whitespace-nowrap">
                   Sentinel AI
                 </div>
-                <div className="text-[11px] text-[#94A3B8] whitespace-nowrap">
+                <div className="text-[11px] font-medium text-[#2DD4BF] whitespace-nowrap">
                   Autonomous Resilience
                 </div>
               </div>
@@ -379,7 +379,7 @@ export default function App() {
       </div>
 
       {/* Footer Status */}
-      <div className="border-t border-[#222E3D] p-3 space-y-1.5 text-[11px]">
+      <div className="border-t border-[#273444] p-3 space-y-1.5 text-[11px]">
         <div className="flex items-center gap-2 text-[#94A3B8]">
           <span
             className={`h-2 w-2 rounded-full shrink-0 ${

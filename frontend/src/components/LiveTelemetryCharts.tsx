@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Activity, Cpu, Gauge, HardDrive } from 'lucide-react';
 import type { LiveLabIncident } from '../types';
 
 export interface LiveTelemetrySample {
@@ -25,6 +26,8 @@ interface ChartConfig {
   id: string;
   title: string;
   unit: string;
+  accentColor: string;
+  icon: typeof Cpu;
   yMin?: number;
   yMax?: number;
   getOrder: (s: LiveTelemetrySample) => number | null;
@@ -37,6 +40,8 @@ const CHARTS: ChartConfig[] = [
     id: 'cpu',
     title: 'Per-process CPU utilization',
     unit: '%',
+    accentColor: '#2DD4BF',
+    icon: Cpu,
     yMin: 0,
     getOrder: (s) => s.orderCpuPct,
     getPayment: (s) => s.paymentCpuPct,
@@ -46,6 +51,8 @@ const CHARTS: ChartConfig[] = [
     id: 'memory',
     title: 'Memory consumption',
     unit: 'MiB',
+    accentColor: '#9D8DF1',
+    icon: HardDrive,
     yMin: 0,
     getOrder: (s) => s.orderMemMib,
     getPayment: (s) => s.paymentMemMib,
@@ -55,6 +62,8 @@ const CHARTS: ChartConfig[] = [
     id: 'latency',
     title: 'HTTP probe latency',
     unit: 'ms',
+    accentColor: '#E5AA57',
+    icon: Gauge,
     yMin: 0,
     getOrder: (s) => s.orderLatencyMs,
     getPayment: (s) => s.paymentLatencyMs,
@@ -64,6 +73,8 @@ const CHARTS: ChartConfig[] = [
     id: 'availability',
     title: 'Health-probe success rate',
     unit: '%',
+    accentColor: '#46C98A',
+    icon: Activity,
     yMin: 0,
     yMax: 100,
     getOrder: (s) => s.orderAvailPct,
@@ -165,35 +176,38 @@ export const LiveTelemetryCharts: React.FC<Props> = ({
 
         const ticks = [minV, minV + (maxV - minV) / 2, maxV];
 
+        const Icon = cfg.icon;
         return (
           <div
             key={cfg.id}
-            className="rounded border border-[#222E3D] bg-[#0F1622] px-3.5 py-2.5"
+            style={{ borderTopColor: cfg.accentColor }}
+            className="rounded border border-[#273444] border-t-2 bg-[#101722] px-3.5 py-2.5"
           >
             {/* Header + Legend */}
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h3 className="text-xs font-medium text-[#E2E8F0]">{cfg.title}</h3>
-                <span className="font-mono text-[10px] text-[#64748B]">({cfg.unit})</span>
+                <Icon className="h-3.5 w-3.5" style={{ color: cfg.accentColor }} />
+                <h3 className="text-xs font-semibold text-[#F0F6FC]">{cfg.title}</h3>
+                <span className="font-mono text-[10px] text-[#94A3B8]">({cfg.unit})</span>
                 {telemetryStale && labActive && (
-                  <span className="rounded border border-[#E5AA57]/40 bg-[#E5AA57]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#E5AA57]">
+                  <span className="rounded border border-[#E5AA57]/50 bg-[#E5AA57]/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#E5AA57]">
                     Stale
                   </span>
                 )}
               </div>
 
               <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
-                <span className="inline-flex items-center gap-1.5 text-[#94A3B8]">
-                  <span className="h-1.5 w-3 rounded-xs bg-[#2DD4BF]" />
+                <span className="inline-flex items-center gap-1.5 text-[#CBD5E1]">
+                  <span className="h-2 w-2 rounded-full bg-[#2DD4BF]" />
                   <span>order-api</span>
-                  <span className="text-[#F0F6FC]">
+                  <span className="font-semibold text-[#2DD4BF]">
                     {activeSample ? cfg.formatVal(cfg.getOrder(activeSample)) : '—'}
                   </span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[#94A3B8]">
-                  <span className="h-1.5 w-3 rounded-xs bg-[#9D8DF1]" />
+                <span className="inline-flex items-center gap-1.5 text-[#CBD5E1]">
+                  <span className="h-2 w-2 rounded-full bg-[#9D8DF1]" />
                   <span>payment</span>
-                  <span className="text-[#F0F6FC]">
+                  <span className="font-semibold text-[#9D8DF1]">
                     {activeSample ? cfg.formatVal(cfg.getPayment(activeSample)) : '—'}
                   </span>
                 </span>
@@ -202,13 +216,13 @@ export const LiveTelemetryCharts: React.FC<Props> = ({
 
             {/* Chart or Honest Empty State */}
             {!labActive || samples.length === 0 ? (
-              <div className="flex h-[128px] flex-col items-center justify-center rounded border border-dashed border-[#222E3D] bg-[#0B1018]/60 px-4 text-center">
-                <div className="text-xs font-medium text-[#94A3B8]">
+              <div className="flex h-[128px] flex-col items-center justify-center rounded border border-dashed border-[#273444] bg-[#0B1018]/70 px-4 text-center">
+                <div className="text-xs font-medium text-[#CBD5E1]">
                   {!labActive
                     ? 'Live Infrastructure Lab inactive'
                     : 'Awaiting measured probe samples'}
                 </div>
-                <div className="mt-0.5 text-[11px] text-[#64748B]">
+                <div className="mt-0.5 text-[11px] text-[#94A3B8]">
                   {!labActive
                     ? 'Start Live Operations to stream real subprocess telemetry.'
                     : 'Measurements appear as /healthz and psutil probes complete.'}
