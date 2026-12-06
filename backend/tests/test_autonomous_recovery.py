@@ -387,6 +387,23 @@ async def test_blocked_incident_does_not_suppress_subsequent_autonomous_recovery
         mon.recovery.execute_guarded_recovery = _fake_exec  # type: ignore
         await mon.run_cycle()
         assert executed == [("LIVE-INC-BLK2", True)]
+
+        # 4. Similarly, switching from OBSERVE to COPILOT while worker is down queues AWAITING_APPROVAL
+        inc3 = _make_incident("LIVE-INC-BLK3")
+        inc3.lifecycle_state = "BLOCKED"
+        inc3.status = "open"
+        inc3.investigation_status = "completed"
+        inc3.policy_decision = {"explanation": "OBSERVE mode: automatic recovery disabled; monitoring and investigation only."}
+        inv3 = _make_gemini_inv(inc_id=inc3.id, ev_ids=["ev-p2"])
+        assert inc3.evidence_snapshot is not None
+        inc3.investigated_snapshots[inc3.evidence_snapshot.snapshot_id] = inc3.evidence_snapshot
+        inv3.snapshot_id = inc3.evidence_snapshot.snapshot_id
+        inc3.investigation = inv3
+        mon.detector.incidents[inc3.id] = inc3
+        mon.recovery.set_mode(LiveOperatingMode.COPILOT)
+        await mon.run_cycle()
+        assert inc3.lifecycle_state == "AWAITING_APPROVAL"
+        assert inc3.id in mon.recovery.pending_approvals
     finally:
         await mon.aclose()
         sup.stop_all_sync()

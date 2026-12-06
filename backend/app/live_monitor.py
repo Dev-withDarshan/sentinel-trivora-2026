@@ -393,10 +393,10 @@ class LiveLabMonitor:
                 >= self.detector.config.recovery_hysteresis_cycles
             ):
                 inc.status = "blocked"
-            # If operator switched to AUTONOMOUS (or payment worker failed again after a
-            # FRESH_PROBE_CONFIRMS_UNHEALTHY block), re-evaluate so autonomous healing can proceed.
+            # If operator switched from OBSERVE to AUTONOMOUS/COPILOT (or payment worker failed again
+            # after a FRESH_PROBE_CONFIRMS_UNHEALTHY block), re-evaluate so healing/approval can proceed.
             elif (
-                self.recovery.mode.value == "autonomous"
+                self.recovery.mode.value in ("autonomous", "copilot")
                 and not self.recovery.emergency_stop
                 and not self.recovery.policy.circuit_breaker_open
                 and inc.recovery_attempts < self.recovery.policy.limits.max_auto_attempts_per_incident
@@ -404,6 +404,11 @@ class LiveLabMonitor:
                 and inc.investigation is not None
                 and inc.investigation.validation_passed
                 and inc.investigation.provider == "gemini"
+                and (
+                    not inc.policy_decision
+                    or "OBSERVE mode" in str(inc.policy_decision.get("explanation", ""))
+                    or "FRESH_PROBE_CONFIRMS_UNHEALTHY" in str(inc.policy_decision.get("explanation", ""))
+                )
             ):
                 await self.recovery.process_investigation_result(self, inc, inc.investigation)
         return probes
