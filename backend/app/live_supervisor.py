@@ -11,7 +11,10 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from typing import Any
+
+import psutil
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ALLOWED_SERVICES = ("demo-order-api", "demo-payment-worker")
@@ -206,12 +209,39 @@ class ProcessSupervisor:
                 }
 
             pid = mp.process.pid
+            # Collect child processes (e.g. Windows venvlauncher.exe child python.exe)
+            # before terminating the parent so no orphaned process holds the port.
+            children: list[psutil.Process] = []
+            try:
+                children = psutil.Process(pid).children(recursive=True)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                children = []
+
             mp.process.terminate()
             try:
                 mp.process.wait(timeout=3.0)
             except subprocess.TimeoutExpired:
                 mp.process.kill()
                 mp.process.wait(timeout=2.0)
+
+            for child in children:
+                try:
+                    if child.is_running():
+                        child.terminate()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+            if children:
+                _, alive = psutil.wait_procs(children, timeout=2.0)
+                for child in alive:
+                    try:
+                        child.kill()
+                    except (psutil.NoSuchProcess, psutil.AccessDenied):
+                        pass
+
+            # Brief wait for OS socket release before returning
+            deadline = time.monotonic() + 1.5
+            while self._is_port_open(mp.port) and time.monotonic() < deadline:
+                time.sleep(0.05)
 
             self._append_log("supervisor", "WARN", f"Stopped owned subprocess {name} pid={pid}")
             return {

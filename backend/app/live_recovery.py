@@ -48,7 +48,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "INVESTIGATION_VALIDATED": {"POLICY_CHECKING", "AWAITING_APPROVAL", "BLOCKED", "EXECUTING", "ESCALATED", "CANCELLED"},
     "POLICY_CHECKING": {"AWAITING_APPROVAL", "BLOCKED", "EXECUTING", "ESCALATED", "CANCELLED"},
     "AWAITING_APPROVAL": {"EXECUTING", "BLOCKED", "ESCALATED", "CANCELLED", "POLICY_CHECKING"},
-    "BLOCKED": {"AWAITING_APPROVAL", "POLICY_CHECKING", "EXECUTING", "ESCALATED", "CANCELLED"},
+    "BLOCKED": {"INVESTIGATION_VALIDATED", "AWAITING_APPROVAL", "POLICY_CHECKING", "EXECUTING", "ESCALATED", "CANCELLED"},
     "EXECUTING": {"VERIFYING", "RECOVERY_FAILED", "ESCALATED", "CANCELLED"},
     "VERIFYING": {"RESOLVED", "RECOVERY_FAILED", "ESCALATED", "CANCELLED"},
     "RECOVERY_FAILED": {"ESCALATED", "AWAITING_APPROVAL", "EXECUTING", "CANCELLED"},
@@ -667,7 +667,29 @@ class LiveRecoveryOrchestrator:
             self.policy.record_restart_attempt(target)
             old_info = self.supervisor.get_process_info(target)
             t_exec = time.monotonic()
-            restart_res = await self.supervisor.restart_service(target)
+            try:
+                restart_res = await self.supervisor.restart_service(target)
+            except Exception as exc:
+                self.policy.record_recovery_outcome(False)
+                if inc is not None:
+                    self.transition_state(
+                        inc,
+                        RecoveryLifecycleState.RECOVERY_FAILED,
+                        actor,
+                        f"[{action_id}] Restart failed: {exc}",
+                    )
+                    self.transition_state(
+                        inc,
+                        RecoveryLifecycleState.ESCALATED,
+                        "safety-policy",
+                        f"[{action_id}] Escalated after restart error: {exc}",
+                    )
+                    inc.status = "escalated"
+                if is_autonomous:
+                    self.stats["auto_recovery_failed"] += 1
+                else:
+                    self.stats["manual_recovery_failed"] += 1
+                return {"executed": False, "action_id": action_id, "error": str(exc)}
             exec_ms = round((time.monotonic() - t_exec) * 1000.0, 2)
 
             if inc is not None and self.event_store:

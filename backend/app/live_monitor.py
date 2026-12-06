@@ -380,6 +380,32 @@ class LiveLabMonitor:
             )
         if inc is not None and inc.status == "open" and inc.investigation_status == "not_started":
             self.schedule_investigation(inc, force=False)
+        elif (
+            inc is not None
+            and inc.status == "open"
+            and inc.lifecycle_state == "BLOCKED"
+        ):
+            # If both services are now healthy for hysteresis cycles, release stale BLOCKED incident
+            if (
+                self.detector._consecutive_healthy.get("demo-payment-worker", 0)
+                >= self.detector.config.recovery_hysteresis_cycles
+                and self.detector._consecutive_healthy.get("demo-order-api", 0)
+                >= self.detector.config.recovery_hysteresis_cycles
+            ):
+                inc.status = "blocked"
+            # If operator switched to AUTONOMOUS (or payment worker failed again after a
+            # FRESH_PROBE_CONFIRMS_UNHEALTHY block), re-evaluate so autonomous healing can proceed.
+            elif (
+                self.recovery.mode.value == "autonomous"
+                and not self.recovery.emergency_stop
+                and not self.recovery.policy.circuit_breaker_open
+                and inc.recovery_attempts < self.recovery.policy.limits.max_auto_attempts_per_incident
+                and not probes.get("demo-payment-worker", {}).get("ok", True)
+                and inc.investigation is not None
+                and inc.investigation.validation_passed
+                and inc.investigation.provider == "gemini"
+            ):
+                await self.recovery.process_investigation_result(self, inc, inc.investigation)
         return probes
 
     async def verify_recovery(

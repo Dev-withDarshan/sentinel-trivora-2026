@@ -314,3 +314,79 @@ async def test_autonomous_recovery_real_subprocess_and_failed_verification_escal
     finally:
         await mon.aclose()
         sup.stop_all_sync()
+
+
+@pytest.mark.asyncio
+async def test_blocked_incident_does_not_suppress_subsequent_autonomous_recovery(tmp_path):
+    """
+    Regression test for critical autonomous recovery bug:
+    - A prior BLOCKED incident (e.g. from OBSERVE mode or FRESH_PROBE_CONFIRMS_UNHEALTHY)
+      must not keep status='open' indefinitely once healthy, nor block autonomous recovery
+      when switched to AUTONOMOUS mode while demo-payment-worker is down.
+    """
+    store = IncidentMemoryStore(str(tmp_path / "p_blocked_reg.db"))
+    sup = ProcessSupervisor(order_port=18073, payment_port=18074)
+    mon = LiveLabMonitor(sup, memory_store=store)
+    mon.lab_active = True
+    mon.detector.config.startup_grace_seconds = 0.0
+    mon.detector.config.recovery_hysteresis_cycles = 3
+
+    try:
+        # 1. Simulate an open incident that was BLOCKED (e.g. OBSERVE mode)
+        inc = _make_incident("LIVE-INC-BLK1")
+        inc.lifecycle_state = "BLOCKED"
+        inc.status = "open"
+        inc.investigation_status = "completed"
+        inv = _make_gemini_inv(inc_id=inc.id, ev_ids=["ev-p2"])
+        inc.investigation = inv
+        mon.detector.incidents[inc.id] = inc
+
+        # 2. If services are healthy for 3 cycles, stale BLOCKED incident is released
+        async def _healthy_probes():
+            return {
+                "demo-order-api": {"ok": True, "http_status": 200, "latency_ms": 5.0, "error_class": "ok", "timestamp": datetime.now(timezone.utc).isoformat()},
+                "demo-payment-worker": {"ok": True, "http_status": 200, "latency_ms": 5.0, "error_class": "ok", "timestamp": datetime.now(timezone.utc).isoformat()},
+            }
+
+        mon.probe_all = _healthy_probes  # type: ignore
+        for _ in range(3):
+            await mon.run_cycle()
+        assert inc.status == "blocked"
+        assert mon.detector._active_incident() is None
+
+        # 3. If a BLOCKED incident is still open when switching to AUTONOMOUS while worker is down,
+        #    run_cycle re-evaluates policy and triggers autonomous recovery.
+        inc2 = _make_incident("LIVE-INC-BLK2")
+        inc2.lifecycle_state = "BLOCKED"
+        inc2.status = "open"
+        inc2.investigation_status = "completed"
+        inv2 = _make_gemini_inv(inc_id=inc2.id, ev_ids=["ev-p2"])
+        inc2.investigation = inv2
+        mon.detector.incidents[inc2.id] = inc2
+        mon.recovery.set_mode(LiveOperatingMode.AUTONOMOUS, confirm_autonomous=True)
+
+        async def _down_probes():
+            return {
+                "demo-order-api": {"ok": True, "http_status": 200, "latency_ms": 5.0, "error_class": "ok", "timestamp": datetime.now(timezone.utc).isoformat()},
+                "demo-payment-worker": {"ok": False, "http_status": None, "latency_ms": 10.0, "error_class": "connect_error", "timestamp": datetime.now(timezone.utc).isoformat()},
+            }
+
+        async def _probe_svc(name: str):
+            return (await _down_probes())[name]
+
+        executed = []
+
+        async def _fake_exec(monitor, inc, actor, is_autonomous):
+            executed.append((inc.id, is_autonomous))
+            inc.lifecycle_state = "RESOLVED"
+            inc.status = "resolved"
+            return {"executed": True}
+
+        mon.probe_all = _down_probes  # type: ignore
+        mon.probe_service = _probe_svc  # type: ignore
+        mon.recovery.execute_guarded_recovery = _fake_exec  # type: ignore
+        await mon.run_cycle()
+        assert executed == [("LIVE-INC-BLK2", True)]
+    finally:
+        await mon.aclose()
+        sup.stop_all_sync()
